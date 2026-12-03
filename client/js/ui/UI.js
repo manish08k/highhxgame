@@ -25,7 +25,8 @@ export class UI {
     const el = $('connStatus');
     el.textContent = ok ? 'SERVER ONLINE' : 'WAKING UP SERVER… (can take up to 1 min, keep this page open)';
     el.className = ok ? 'ok' : 'bad';
-    $('playBtn').disabled = !ok;
+    $('createBtn').disabled = !ok;
+    $('joinRoomBtn').disabled = !ok;
   }
   setLobby(info) {
     this._text('lobbyCount', String(info.count));
@@ -51,6 +52,7 @@ export class UI {
       ul.appendChild(li);
     }
   }
+  setRoom(code) { this._text('roomCode', code); }
   lobbyError(msg) { $('lobbyErr').textContent = msg || ''; }
 
   // ---- HUD ----

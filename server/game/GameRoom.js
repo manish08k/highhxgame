@@ -9,8 +9,10 @@ import { clamp, num, r2, r3 } from '../util.js';
 // Single authoritative deathmatch room. All damage, health, kills, deaths, ammo and
 // respawns are decided here; clients only send inputs and "fire" requests.
 export class GameRoom {
-  constructor(io) {
+  constructor(io, code) {
     this.io = io;
+    this.code = code;
+    this.channel = `room:${code}`;
     this.players = new Map();
     this.spawns = new SpawnManager();
     this.state = 'playing';
@@ -98,7 +100,7 @@ export class GameRoom {
 
   removePlayer(p) {
     if (!this.players.delete(p.id)) return;
-    this.io.to('game').emit('playerLeft', { id: p.id, name: p.name });
+    this.io.to(this.channel).emit('playerLeft', { id: p.id, name: p.name });
     this.broadcastScores();
     this.broadcastLobby();
   }
@@ -148,7 +150,7 @@ export class GameRoom {
     const hit = hitscan(o, d, p, this.players, T, w.range);
     const end = [r2(o[0] + d[0] * hit.t), r2(o[1] + d[1] * hit.t), r2(o[2] + d[2] * hit.t)];
     const kind = hit.player ? 1 : hit.t < w.range - 0.01 ? 2 : 0;
-    this.io.to('game').except(p.socketId).emit('shot', { id: p.id, e: end, h: kind });
+    this.io.to(this.channel).except(p.socketId).emit('shot', { id: p.id, e: end, h: kind });
 
     if (hit.player && now >= hit.player.protectedUntil) {
       this.damage(p, hit.player, Math.round(w.damage * (hit.head ? w.headMult : 1)), hit.head, now);
@@ -186,7 +188,7 @@ export class GameRoom {
     vic.history.length = 0;
     vic.reloadingUntil = 0;
     if (att !== vic) att.kills++;
-    this.io.to('game').emit('kill', {
+    this.io.to(this.channel).emit('kill', {
       k: att.id, kn: att.name, v: vic.id, vn: vic.name, w: att.weapon.name, hs: head ? 1 : 0,
     });
     this.toPlayer(vic, 'died', { by: att.id, bn: att.name, ms: MATCH.respawnMs });
@@ -209,7 +211,7 @@ export class GameRoom {
     const w = winner
       ? { id: winner.id, n: winner.name, k: winner.kills }
       : board[0] ? { id: board[0].id, n: board[0].n, k: board[0].k } : null;
-    this.io.to('game').emit('match', { s: 'over', w, board, restartIn: MATCH.restartMs });
+    this.io.to(this.channel).emit('match', { s: 'over', w, board, restartIn: MATCH.restartMs });
     this.broadcastLobby();
   }
 
@@ -218,16 +220,17 @@ export class GameRoom {
     this.matchEndsAt = now + MATCH.timeLimitMs;
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; }
     for (const p of this.players.values()) this.respawn(p, now);
-    this.io.to('game').emit('match', { s: 'playing', tl: MATCH.timeLimitMs });
+    this.io.to(this.channel).emit('match', { s: 'playing', tl: MATCH.timeLimitMs });
     this.broadcastScores();
     this.broadcastLobby();
   }
 
   // ---- broadcast ----
   scoreboard() { return this.sorted(); }
-  broadcastScores() { this.io.to('game').emit('scores', this.scoreboard()); }
+  broadcastScores() { this.io.to(this.channel).emit('scores', this.scoreboard()); }
   lobbyInfo() {
     return {
+      code: this.code,
       count: this.players.size,
       max: MATCH.maxPlayers,
       state: this.state,
@@ -236,7 +239,7 @@ export class GameRoom {
       names: [...this.players.values()].map((p) => ({ n: p.name, k: p.kills })),
     };
   }
-  broadcastLobby() { this.io.emit('lobby', this.lobbyInfo()); }
+  broadcastLobby() { this.io.to(this.channel).emit('lobby', this.lobbyInfo()); }
 
   snapshot(now) {
     const arr = [];
@@ -251,7 +254,7 @@ export class GameRoom {
         sq: p.seq, pr: now < p.protectedUntil ? 1 : 0,
       });
     }
-    this.io.to('game').volatile.emit('snap', {
+    this.io.to(this.channel).volatile.emit('snap', {
       t: now,
       m: { s: this.state, tl: Math.max(0, this.matchEndsAt - now) },
       p: arr,

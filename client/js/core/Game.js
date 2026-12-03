@@ -32,6 +32,7 @@ export class Game {
   start(res) {
     const ui = this.ui;
     this.me = { id: res.id, name: res.name };
+    this.code = res.code;
     this.canvas = document.getElementById('game');
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' }));
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
@@ -145,6 +146,7 @@ export class Game {
         this.audio.matchStart();
       }
     });
+    n.on('connect', () => location.reload()); // reconnected after a drop: rejoin via ?room=CODE
     n.on('disconnect', () => { this.running = false; ui.showDisconnected(); document.exitPointerLock?.(); });
   }
 
@@ -309,7 +311,7 @@ export class Game {
     ui.setCrosshair(Math.round(6 + speed * 1.2 + (st.onGround ? 0 : 8) + this.camKick * 150));
     ui.showScoreboard(this.input.keys.has('Tab'));
     this.fpsFrames++; this.fpsT += dt;
-    if (this.fpsT >= 0.5) { this.fps = Math.round(this.fpsFrames / this.fpsT); this.fpsFrames = 0; this.fpsT = 0; ui.setNet(`${this.fps} FPS · ${this.net.rtt} ms`); }
+    if (this.fpsT >= 0.5) { this.fps = Math.round(this.fpsFrames / this.fpsT); this.fpsFrames = 0; this.fpsT = 0; ui.setNet(`ROOM ${this.code} · ${this.fps} FPS · ${this.net.rtt} ms`); }
 
     // render
     const r = this.renderer;

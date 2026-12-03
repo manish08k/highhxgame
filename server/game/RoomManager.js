@@ -1,0 +1,50 @@
+import { GameRoom } from './GameRoom.js';
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+export const MAX_ROOMS = 50;
+
+// Owns all private rooms. A room is created with a 5-char code and removed when nobody is in it.
+export class RoomManager {
+  constructor(io) {
+    this.io = io;
+    this.rooms = new Map();
+    this.sweeper = setInterval(() => this.sweep(), 15000);
+  }
+  makeCode() {
+    let c;
+    do {
+      c = '';
+      for (let i = 0; i < 5; i++) c += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+    } while (this.rooms.has(c));
+    return c;
+  }
+  create() {
+    if (this.rooms.size >= MAX_ROOMS) return null;
+    const room = new GameRoom(this.io, this.makeCode());
+    room.start();
+    this.rooms.set(room.code, room);
+    return room;
+  }
+  get(code) {
+    return this.rooms.get(String(code || '').trim().toUpperCase());
+  }
+  sockets(room) {
+    const set = this.io.sockets.adapter.rooms.get(room.channel);
+    return set ? set.size : 0;
+  }
+  sweep() {
+    for (const [code, room] of this.rooms) {
+      if (!this.sockets(room)) { room.stop(); this.rooms.delete(code); }
+    }
+  }
+  stats() {
+    let players = 0;
+    for (const r of this.rooms.values()) players += r.players.size;
+    return { rooms: this.rooms.size, players };
+  }
+  close() {
+    clearInterval(this.sweeper);
+    for (const r of this.rooms.values()) r.stop();
+    this.rooms.clear();
+  }
+}

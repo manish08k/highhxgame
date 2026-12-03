@@ -35,23 +35,61 @@ function makeLimiter(max) {
   };
 }
 
-export function registerSocketHandlers(io, room) {
+export function registerSocketHandlers(io, manager) {
+  const pushOnline = () => io.emit('online', io.engine.clientsCount);
+
   io.on('connection', (socket) => {
     const okInputs = makeLimiter(150);
     const okShoot = makeLimiter(30);
-    socket.emit('lobby', room.lobbyInfo());
+    const okRoom = makeLimiter(5);
+    pushOnline();
+
+    const leave = () => {
+      const room = socket.data.room;
+      if (!room) return;
+      if (socket.data.player) { room.removePlayer(socket.data.player); socket.data.player = null; }
+      socket.leave(room.channel);
+      socket.data.room = null;
+      setTimeout(() => manager.sweep(), 50);
+    };
+    const enter = (room) => {
+      leave();
+      socket.data.room = room;
+      socket.join(room.channel);
+    };
+
+    socket.on('createRoom', (ack) => {
+      if (typeof ack !== 'function' || !okRoom()) return;
+      const room = manager.create();
+      if (!room) return ack({ ok: false, error: 'Server is busy, try again in a minute' });
+      enter(room);
+      ack({ ok: true, code: room.code, info: room.lobbyInfo() });
+    });
+
+    socket.on('joinRoom', (data, ack) => {
+      if (typeof ack !== 'function' || !okRoom()) return;
+      const room = manager.get(data && data.code);
+      if (!room) return ack({ ok: false, error: 'Room not found — check the code' });
+      if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
+      enter(room);
+      ack({ ok: true, code: room.code, info: room.lobbyInfo() });
+    });
+
+    socket.on('leaveRoom', () => leave());
 
     socket.on('join', (data, ack) => {
       if (typeof ack !== 'function') return;
+      const room = socket.data.room;
+      if (!room) return ack({ ok: false, error: 'Join a room first' });
       if (socket.data.player) return ack({ ok: false, error: 'Already joined' });
       if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
 
       const p = room.addPlayer(socket.id, sanitizeName(data && data.name));
       socket.data.player = p;
-      socket.join('game');
       const now = Date.now();
       ack({
         ok: true,
+        code: room.code,
         id: p.id,
         name: p.name,
         color: p.color,
@@ -63,7 +101,7 @@ export function registerSocketHandlers(io, room) {
         scores: room.scoreboard(),
         match: { s: room.state, tl: Math.max(0, room.matchEndsAt - now) },
       });
-      socket.to('game').emit('playerJoined', p.pub());
+      socket.to(room.channel).emit('playerJoined', p.pub());
       room.broadcastScores();
       room.broadcastLobby();
     });
@@ -80,19 +118,19 @@ export function registerSocketHandlers(io, room) {
 
     socket.on('shoot', (data) => {
       const p = socket.data.player;
-      if (p && okShoot()) room.handleShoot(p, data && typeof data === 'object' ? data : {});
+      if (p && okShoot()) socket.data.room.handleShoot(p, data && typeof data === 'object' ? data : {});
     });
 
     socket.on('reload', () => {
       const p = socket.data.player;
-      if (p) room.handleReload(p);
+      if (p) socket.data.room.handleReload(p);
     });
 
     socket.on('latency', (cb) => { if (typeof cb === 'function') cb(Date.now()); });
 
     socket.on('disconnect', () => {
-      const p = socket.data.player;
-      if (p) room.removePlayer(p);
+      leave();
+      setTimeout(pushOnline, 50);
     });
   });
 }

@@ -17,6 +17,20 @@ export class Network {
     const t = performance.now();
     this.socket.emit('latency', () => { this.rtt = Math.round(performance.now() - t); });
   }
+  _ack(evt, data) {
+    return new Promise((resolve, reject) => {
+      const cb = (err, res) => {
+        if (err) return reject(new Error('Server timeout — try again'));
+        if (!res || !res.ok) return reject(new Error((res && res.error) || 'Request failed'));
+        resolve(res);
+      };
+      if (data === undefined) this.socket.timeout(8000).emit(evt, cb);
+      else this.socket.timeout(8000).emit(evt, data, cb);
+    });
+  }
+  createRoom() { return this._ack('createRoom'); }
+  joinRoom(code) { return this._ack('joinRoom', { code }); }
+  leaveRoom() { this.socket.emit('leaveRoom'); }
   join(name) {
     return new Promise((resolve, reject) => {
       this.socket.timeout(6000).emit('join', { name }, (err, res) => {

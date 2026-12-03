@@ -7,7 +7,7 @@ import { createServer } from '../server/index.js';
 import { createState, stepPlayer } from '../client/shared/movement.js';
 import { MATCH } from '../client/shared/constants.js';
 
-const { server, room } = createServer();
+const { server, manager } = createServer();
 await new Promise((r) => server.listen(0, r));
 const url = `http://localhost:${server.address().port}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -15,7 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function client() {
   const s = io(url, { transports: ['websocket'] });
   const log = { events: [], snaps: [] };
-  for (const e of ['lobby', 'playerJoined', 'playerLeft', 'hit', 'damaged', 'died', 'respawn', 'kill', 'match', 'ammo', 'shot']) {
+  for (const e of ['online', 'lobby', 'playerJoined', 'playerLeft', 'hit', 'damaged', 'died', 'respawn', 'kill', 'match', 'ammo', 'shot']) {
     s.on(e, (d) => log.events.push([e, d]));
   }
   s.on('snap', (d) => log.snaps.push(d));
@@ -24,6 +24,7 @@ function client() {
   s.log = log;
   return s;
 }
+const ack = (s, evt, data) => new Promise((res) => (data === undefined ? s.emit(evt, res) : s.emit(evt, data, res)));
 const join = (s, name) => new Promise((res, rej) => s.emit('join', { name }, (r) => (r.ok ? res(r) : rej(new Error(r.error)))));
 const waitFor = async (fn, ms = 3000, label = '') => {
   const t = Date.now();
@@ -35,8 +36,25 @@ const ok = (name) => { passed++; console.log('  ✓', name); };
 
 const A = client(), B = client();
 await waitFor(() => A.connected && B.connected, 3000, 'connect');
-await waitFor(() => A.has('lobby'), 2000, 'lobby event');
-ok('connect + lobby info before joining');
+await waitFor(() => A.has('online', (n) => n >= 2), 2000, 'online counter');
+ok('online counter counts connected clients');
+
+// ---- rooms ----
+assert.equal((await ack(A, 'joinRoom', { code: 'ZZZZZ' })).ok, false);
+const created = await ack(A, 'createRoom');
+assert.ok(created.ok && /^[A-HJ-NP-Z2-9]{5}$/.test(created.code));
+const room = manager.get(created.code);
+assert.ok(room);
+assert.equal((await ack(B, 'joinRoom', { code: created.code.toLowerCase() })).ok, true); // case-insensitive
+assert.equal(manager.get('nope'), undefined);
+ok('create room -> 5 char code, join by code (case-insensitive), bad code rejected');
+
+// a client in another room must not see this room's events
+const C = client();
+await waitFor(() => C.connected, 3000, 'C connect');
+const other = await ack(C, 'createRoom');
+assert.notEqual(other.code, created.code);
+ok('second room created with its own code');
 
 const ra = await join(A, 'Alpha');
 const rb = await join(B, 'Alpha'); // duplicate name must be made unique
@@ -149,6 +167,18 @@ A.emit('inputs', 'garbage'); A.emit('shoot', null); A.emit('inputs', [{ seq: 'x'
 await sleep(100);
 ok('invalid payloads ignored');
 
-A.close(); room.stop(); server.close();
+// isolation: C (other room) saw nothing from room 1 gameplay
+assert.equal(C.count('kill'), 0);
+assert.equal(C.log.snaps.length, 0);
+ok('rooms are isolated');
+
+// empty rooms are removed
+C.close();
+await sleep(100);
+manager.sweep();
+assert.equal(manager.get(other.code), undefined);
+ok('empty room is cleaned up');
+
+A.close(); manager.close(); server.close();
 console.log(`\nALL ${passed} CHECKS PASSED`);
 process.exit(0);

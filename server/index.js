@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { Server } from 'socket.io';
 import { PORT, ALLOWED_ORIGINS } from './config.js';
-import { GameRoom } from './game/GameRoom.js';
+import { RoomManager } from './game/RoomManager.js';
 import { registerSocketHandlers } from './network/socketHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -20,19 +20,18 @@ export function createServer() {
     maxHttpBufferSize: 1e5,
   });
 
-  const room = new GameRoom(io);
-  registerSocketHandlers(io, room);
-  room.start();
+  const manager = new RoomManager(io);
+  registerSocketHandlers(io, manager);
 
   app.disable('x-powered-by');
   app.get('/health', (_req, res) => res.json({ ok: true }));
   app.get('/api/status', (_req, res) => {
     res.set('Access-Control-Allow-Origin', '*');
-    res.json(room.lobbyInfo());
+    res.json({ online: io.engine.clientsCount, ...manager.stats() });
   });
   app.use(express.static(path.join(__dirname, '../client')));
 
-  return { app, server, io, room };
+  return { app, server, io, manager };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {

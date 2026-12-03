@@ -25,7 +25,12 @@
     <div class="tag">TACTICAL ARENA // FREE-FOR-ALL</div>
     <label for="username">CALLSIGN</label>
     <input id="username" maxlength="16" placeholder="Enter username" autocomplete="off" spellcheck="false">
-    <button id="playBtn" class="btn primary" disabled>PLAY</button>
+    <button id="createBtn" class="btn primary" disabled>CREATE ROOM</button>
+    <div class="or">— OR JOIN WITH A CODE —</div>
+    <div class="row">
+      <input id="codeInput" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false">
+      <button id="joinRoomBtn" class="btn" disabled>JOIN</button>
+    </div>
     <button id="menuFs" class="btn ghost">FULLSCREEN</button>
     <div class="online"><span class="dot"></span><b id="onlineCount">0</b> players online</div>
     <div id="connStatus" class="bad">CONNECTING TO SERVER…</div>
@@ -38,6 +43,7 @@
   <div class="menu-bg"></div>
   <div class="card wide">
     <div class="logo small">MULTIPLAYER LOBBY</div>
+    <div class="roomcode"><small>ROOM CODE — SHARE WITH FRIENDS</small><b id="roomCode">-----</b><button id="copyBtn" class="btn ghost">COPY INVITE LINK</button></div>
     <div class="lobby-info">
       <div><small>MODE</small><b>FREE-FOR-ALL</b></div>
       <div><small>KILL LIMIT</small><b id="lobbyKillLimit">20</b></div>
