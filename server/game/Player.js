@@ -1,0 +1,31 @@
+import { createState } from '../../client/shared/movement.js';
+import { PLAYER } from '../../client/shared/constants.js';
+import { WEAPONS, DEFAULT_WEAPON } from '../../client/shared/weapons.js';
+
+export class Player {
+  constructor(id, socketId, name, color) {
+    this.id = id;
+    this.socketId = socketId;
+    this.name = name;
+    this.color = color;
+    this.weapon = WEAPONS[DEFAULT_WEAPON];
+    this.state = createState();
+    this.hp = PLAYER.maxHealth;
+    this.alive = false;
+    this.kills = 0;
+    this.deaths = 0;
+    this.seq = 0;            // last processed input seq
+    this.lastQueuedSeq = 0;  // last accepted input seq
+    this.queue = [];
+    this.bank = 5;           // input budget (anti speed-hack)
+    this.history = [];       // position history for lag compensation
+    this.respawnAt = 0;
+    this.protectedUntil = 0;
+    this.ammo = this.weapon.mag;
+    this.reloadingUntil = 0;
+    this.nextFireAt = 0;
+  }
+  pub() {
+    return { id: this.id, name: this.name, color: this.color, k: this.kills, d: this.deaths };
+  }
+}

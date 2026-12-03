@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HIGHHXGAME</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "socket.io-client":"https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/dist/socket.io.esm.min.js"
+}}
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- MAIN MENU -->
+<section id="menu" class="screen active">
+  <div class="menu-bg"></div>
+  <div class="card">
+    <div class="logo">HIGHHX<span>GAME</span></div>
+    <div class="tag">TACTICAL ARENA // FREE-FOR-ALL</div>
+    <label for="username">CALLSIGN</label>
+    <input id="username" maxlength="16" placeholder="Enter username" autocomplete="off" spellcheck="false">
+    <button id="playBtn" class="btn primary" disabled>PLAY</button>
+    <button id="menuFs" class="btn ghost">FULLSCREEN</button>
+    <div class="online"><span class="dot"></span><b id="onlineCount">0</b> players online</div>
+    <div id="connStatus" class="bad">CONNECTING TO SERVER…</div>
+    <div class="help">WASD move · SHIFT sprint · SPACE jump · LMB fire · R reload · TAB scoreboard · ESC pause</div>
+  </div>
+</section>
+
+<!-- LOBBY -->
+<section id="lobby" class="screen">
+  <div class="menu-bg"></div>
+  <div class="card wide">
+    <div class="logo small">MULTIPLAYER LOBBY</div>
+    <div class="lobby-info">
+      <div><small>MODE</small><b>FREE-FOR-ALL</b></div>
+      <div><small>KILL LIMIT</small><b id="lobbyKillLimit">20</b></div>
+      <div><small>PLAYERS</small><b><span id="lobbyCount">0</span>/<span id="lobbyMax">16</span></b></div>
+      <div><small>MATCH</small><b id="lobbyState">—</b></div>
+    </div>
+    <div class="roster-title">PLAYERS IN MATCH</div>
+    <ul id="lobbyRoster"></ul>
+    <div id="lobbyErr"></div>
+    <div class="row">
+      <button id="backBtn" class="btn ghost">BACK</button>
+      <button id="joinBtn" class="btn primary">JOIN MATCH</button>
+    </div>
+  </div>
+</section>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmarker"></div>
+  <div id="dmgOverlay"></div>
+  <div id="dmgDir"></div>
+  <div class="stats"><div><small>KILLS</small><b id="kCount">0</b></div><div><small>DEATHS</small><b id="dCount">0</b></div></div>
+  <div id="timerWrap"><b id="timer">10:00</b><small id="limitInfo">FIRST TO 20</small></div>
+  <div id="killfeed"></div>
+  <div id="notice"></div>
+  <div id="protect">SPAWN PROTECTION</div>
+  <div class="health"><div class="bar"><div id="hpFill"></div></div><span><b id="hpText">100</b> HP</span></div>
+  <div class="ammo"><b id="ammoCur">30</b><span>/ <i id="ammoMag">30</i></span><em id="reloadText">RELOADING</em></div>
+  <div id="netinfo"></div>
+</div>
+
+<section id="scoreboard" class="overlay hidden">
+  <div class="card wide"><div class="logo small">LEADERBOARD</div>
+    <table><thead><tr><th>#</th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th></tr></thead><tbody id="sbBody"></tbody></table>
+  </div>
+</section>
+
+<section id="death" class="overlay hidden">
+  <div class="death-box"><small>ELIMINATED BY</small><b id="deathBy">—</b><span>RESPAWNING IN <i id="deathCount">3</i></span></div>
+</section>
+
+<section id="pause" class="overlay hidden">
+  <div class="card">
+    <div class="logo small" id="pauseTitle">PAUSED</div>
+    <button id="resumeBtn" class="btn primary">RESUME</button>
+    <label>SENSITIVITY <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
+    <label>VOLUME <input id="vol" type="range" min="0" max="1" step="0.05" value="0.6"></label>
+    <button id="fsBtn" class="btn ghost">FULLSCREEN</button>
+    <button id="leaveBtn" class="btn danger">LEAVE MATCH</button>
+  </div>
+</section>
+
+<section id="gameover" class="overlay hidden">
+  <div class="card wide">
+    <div class="logo small">MATCH OVER</div>
+    <div class="winner"><small>WINNER</small><b id="goWinner">—</b></div>
+    <table><thead><tr><th>#</th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th></tr></thead><tbody id="goBody"></tbody></table>
+    <div class="next">NEXT MATCH IN <i id="goCount">10</i></div>
+  </div>
+</section>
+
+<section id="disconnect" class="overlay hidden">
+  <div class="card"><div class="logo small">CONNECTION LOST</div>
+    <button class="btn primary" onclick="location.reload()">RECONNECT</button></div>
+</section>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+import { MATCH, MAX_NAME } from '../../client/shared/constants.js';
+import { clamp } from '../util.js';
+
+function sanitizeName(raw) {
+  let n = String(raw ?? '')
+    .replace(/[^\w\- ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_NAME);
+  if (n.length < 2) n = 'Soldier' + Math.floor(1000 + Math.random() * 9000);
+  return n;
+}
+
+function sanitizeInput(raw, lastSeq) {
+  if (!raw || typeof raw !== 'object') return null;
+  const { seq, yaw, pitch } = raw;
+  if (!Number.isInteger(seq) || seq <= lastSeq) return null;
+  if (typeof yaw !== 'number' || !Number.isFinite(yaw)) return null;
+  if (typeof pitch !== 'number' || !Number.isFinite(pitch)) return null;
+  return {
+    seq,
+    f: !!raw.f, b: !!raw.b, l: !!raw.l, r: !!raw.r, j: !!raw.j, s: !!raw.s,
+    yaw,
+    pitch: clamp(pitch, -1.55, 1.55),
+  };
+}
+
+function makeLimiter(max) {
+  let n = 0;
+  let t = Date.now();
+  return () => {
+    const now = Date.now();
+    if (now - t >= 1000) { t = now; n = 0; }
+    return ++n <= max;
+  };
+}
+
+export function registerSocketHandlers(io, room) {
+  io.on('connection', (socket) => {
+    const okInputs = makeLimiter(150);
+    const okShoot = makeLimiter(30);
+    socket.emit('lobby', room.lobbyInfo());
+
+    socket.on('join', (data, ack) => {
+      if (typeof ack !== 'function') return;
+      if (socket.data.player) return ack({ ok: false, error: 'Already joined' });
+      if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
+
+      const p = room.addPlayer(socket.id, sanitizeName(data && data.name));
+      socket.data.player = p;
+      socket.join('game');
+      const now = Date.now();
+      ack({
+        ok: true,
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        spawn: { x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
+        hp: p.hp,
+        ammo: p.ammo,
+        protectMs: Math.max(0, p.protectedUntil - now),
+        players: [...room.players.values()].filter((o) => o !== p).map((o) => o.pub()),
+        scores: room.scoreboard(),
+        match: { s: room.state, tl: Math.max(0, room.matchEndsAt - now) },
+      });
+      socket.to('game').emit('playerJoined', p.pub());
+      room.broadcastScores();
+      room.broadcastLobby();
+    });
+
+    socket.on('inputs', (arr) => {
+      const p = socket.data.player;
+      if (!p || !Array.isArray(arr) || !okInputs()) return;
+      for (const raw of arr.slice(0, 12)) {
+        if (p.queue.length >= 30) break;
+        const inp = sanitizeInput(raw, p.lastQueuedSeq);
+        if (inp) { p.queue.push(inp); p.lastQueuedSeq = inp.seq; }
+      }
+    });
+
+    socket.on('shoot', (data) => {
+      const p = socket.data.player;
+      if (p && okShoot()) room.handleShoot(p, data && typeof data === 'object' ? data : {});
+    });
+
+    socket.on('reload', () => {
+      const p = socket.data.player;
+      if (p) room.handleReload(p);
+    });
+
+    socket.on('latency', (cb) => { if (typeof cb === 'function') cb(Date.now()); });
+
+    socket.on('disconnect', () => {
+      const p = socket.data.player;
+      if (p) room.removePlayer(p);
+    });
+  });
+}

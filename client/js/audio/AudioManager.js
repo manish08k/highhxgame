@@ -1,0 +1,131 @@
+// All sounds are synthesised with WebAudio - no asset files needed.
+export class AudioManager {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.volume = 0.6;
+    this.noise = null;
+  }
+  init() {
+    if (this.ctx) { this.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.volume;
+    this.master.connect(this.ctx.destination);
+    const len = this.ctx.sampleRate;
+    this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  }
+  resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
+  setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; }
+
+  _out(gain = 1, pan = 0) {
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    if (this.ctx.createStereoPanner) {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      g.connect(p); p.connect(this.master);
+    } else g.connect(this.master);
+    return g;
+  }
+  _noise(out, t, dur, type, f0, f1, vol, offset) {
+    const n = this.ctx.createBufferSource();
+    n.buffer = this.noise;
+    n.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(f); f.connect(g); g.connect(out);
+    n.start(t, offset ?? Math.random() * 0.5);
+    n.stop(t + dur + 0.02);
+  }
+  _tone(out, t, f0, f1, dur, vol, type = 'sine') {
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(out);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  shot({ gain = 1, pan = 0 } = {}) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(gain, pan);
+    this._noise(out, t, 0.14, 'lowpass', 5200, 380, 1);
+    this._noise(out, t, 0.04, 'highpass', 3000, 3000, 0.5);
+    this._tone(out, t, 170, 45, 0.11, 0.9);
+  }
+  reload() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.5);
+    for (const dt of [0.15, 0.85, 1.55]) this._noise(out, t + dt, 0.05, 'bandpass', 2400, 1800, 0.8, 0.1);
+    this._tone(out, t + 0.85, 300, 160, 0.06, 0.3, 'square');
+  }
+  empty() {
+    if (!this.ctx) return;
+    this._noise(this._out(0.4), this.ctx.currentTime, 0.04, 'bandpass', 3000, 2500, 0.7, 0.2);
+  }
+  hit(head, kill) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.5);
+    this._tone(out, t, kill ? 900 : head ? 1900 : 1300, kill ? 500 : head ? 1500 : 1000, 0.07, 0.6, 'triangle');
+    if (head) this._tone(out, t + 0.04, 2400, 2000, 0.08, 0.4, 'triangle');
+  }
+  kill() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.5);
+    this._tone(out, t, 660, 660, 0.12, 0.5, 'square');
+    this._tone(out, t + 0.1, 990, 990, 0.2, 0.5, 'square');
+  }
+  hurt() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.8);
+    this._tone(out, t, 120, 50, 0.18, 0.8);
+    this._noise(out, t, 0.1, 'lowpass', 900, 200, 0.6);
+  }
+  death() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.8);
+    this._tone(out, t, 220, 35, 0.8, 0.8, 'sawtooth');
+    this._noise(out, t, 0.5, 'lowpass', 1200, 80, 0.5);
+  }
+  respawn() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.4);
+    this._tone(out, t, 200, 900, 0.35, 0.5, 'triangle');
+  }
+  step() {
+    if (!this.ctx) return;
+    this._noise(this._out(0.12), this.ctx.currentTime, 0.07, 'lowpass', 500, 150, 0.8);
+  }
+  matchStart() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.5);
+    [440, 554, 659].forEach((f, i) => this._tone(out, t + i * 0.12, f, f, 0.2, 0.5, 'square'));
+  }
+  matchEnd() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.5);
+    [659, 554, 440, 330].forEach((f, i) => this._tone(out, t + i * 0.15, f, f, 0.25, 0.5, 'square'));
+  }
+}

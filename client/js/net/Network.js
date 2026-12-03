@@ -1,0 +1,33 @@
+import { io } from 'socket.io-client';
+import { SERVER_URL } from '../config.js';
+
+export class Network {
+  constructor() {
+    const opts = { transports: ['websocket', 'polling'], reconnectionAttempts: 5 };
+    this.socket = SERVER_URL ? io(SERVER_URL, opts) : io(opts);
+    this.rtt = 0;
+    this.joined = false;
+    this.socket.on('connect', () => this._ping());
+    setInterval(() => this._ping(), 2000);
+  }
+  get connected() { return this.socket.connected; }
+  on(evt, fn) { this.socket.on(evt, fn); return this; }
+  _ping() {
+    if (!this.socket.connected) return;
+    const t = performance.now();
+    this.socket.emit('latency', () => { this.rtt = Math.round(performance.now() - t); });
+  }
+  join(name) {
+    return new Promise((resolve, reject) => {
+      this.socket.timeout(6000).emit('join', { name }, (err, res) => {
+        if (err) return reject(new Error('Server timeout'));
+        if (!res || !res.ok) return reject(new Error((res && res.error) || 'Join failed'));
+        this.joined = true;
+        resolve(res);
+      });
+    });
+  }
+  sendInputs(arr) { this.socket.emit('inputs', arr); }
+  shoot(data) { this.socket.emit('shoot', data); }
+  reload() { this.socket.emit('reload'); }
+}

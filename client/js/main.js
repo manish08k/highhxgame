@@ -1,0 +1,45 @@
+import { Network } from './net/Network.js';
+import { UI } from './ui/UI.js';
+import { AudioManager } from './audio/AudioManager.js';
+import { Game } from './core/Game.js';
+
+const ui = new UI();
+const audio = new AudioManager();
+const net = new Network();
+const $ = (id) => document.getElementById(id);
+
+$('username').value = localStorage.getItem('hx_name') || '';
+ui.setConn(net.connected);
+
+net.on('connect', () => ui.setConn(true));
+net.on('disconnect', () => { if (!net.joined) ui.setConn(false); });
+net.on('connect_error', () => ui.setConn(false));
+net.on('lobby', (info) => { ui.setOnline(info.count); ui.setLobby(info); });
+
+function validName() {
+  const n = $('username').value.trim();
+  if (n.length < 2) { $('username').focus(); $('username').style.borderColor = '#e5484d'; return null; }
+  $('username').style.borderColor = '';
+  localStorage.setItem('hx_name', n);
+  return n;
+}
+
+$('playBtn').onclick = () => { if (validName()) { audio.init(); ui.lobbyError(''); ui.screen('lobby'); } };
+$('username').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('playBtn').disabled) $('playBtn').click(); });
+$('backBtn').onclick = () => ui.screen('menu');
+$('menuFs').onclick = () => document.documentElement.requestFullscreen?.();
+
+$('joinBtn').onclick = async () => {
+  const name = validName();
+  if (!name) return;
+  audio.init();
+  $('joinBtn').disabled = true;
+  try {
+    const res = await net.join(name);
+    ui.screen(null);
+    new Game({ net, ui, audio }).start(res);
+  } catch (err) {
+    ui.lobbyError(err.message);
+    $('joinBtn').disabled = false;
+  }
+};

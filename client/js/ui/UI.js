@@ -1,0 +1,178 @@
+const $ = (id) => document.getElementById(id);
+const fmtTime = (ms) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// All DOM updates live here. Player names are always inserted with textContent (no HTML injection).
+export class UI {
+  constructor() {
+    this.cache = {};
+    this.deathTimer = null;
+    this.goTimer = null;
+    this.noticeTimer = null;
+  }
+  _text(id, v) {
+    if (this.cache[id] === v) return;
+    this.cache[id] = v;
+    $(id).textContent = v;
+  }
+
+  // ---- menus ----
+  screen(name) { for (const id of ['menu', 'lobby']) $(id).classList.toggle('active', id === name); }
+  setOnline(n) { this._text('onlineCount', String(n)); }
+  setConn(ok) {
+    const el = $('connStatus');
+    el.textContent = ok ? 'SERVER ONLINE' : 'CONNECTING TO SERVER…';
+    el.className = ok ? 'ok' : 'bad';
+    $('playBtn').disabled = !ok;
+  }
+  setLobby(info) {
+    this._text('lobbyCount', String(info.count));
+    this._text('lobbyMax', String(info.max));
+    this._text('lobbyKillLimit', String(info.killLimit));
+    this._text('lobbyState', info.state === 'playing' ? `LIVE · ${fmtTime(info.tl)} LEFT` : 'INTERMISSION');
+    const key = JSON.stringify(info.names);
+    if (this.cache.roster === key) return;
+    this.cache.roster = key;
+    const ul = $('lobbyRoster');
+    ul.textContent = '';
+    if (!info.names.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'No players yet — be the first to deploy';
+      ul.appendChild(li);
+    }
+    for (const p of info.names) {
+      const li = document.createElement('li');
+      const a = document.createElement('span'); a.textContent = p.n;
+      const b = document.createElement('span'); b.textContent = `${p.k} K`;
+      li.append(a, b);
+      ul.appendChild(li);
+    }
+  }
+  lobbyError(msg) { $('lobbyErr').textContent = msg || ''; }
+
+  // ---- HUD ----
+  hud(v) { $('hud').classList.toggle('hidden', !v); }
+  setHealth(hp) {
+    this._text('hpText', String(hp));
+    const f = $('hpFill');
+    f.style.width = `${hp}%`;
+    f.className = hp > 50 ? '' : hp > 25 ? 'mid' : 'low';
+  }
+  setAmmo(a, mag, reloading) {
+    this._text('ammoCur', String(a));
+    this._text('ammoMag', String(mag));
+    if (this.cache.rl !== reloading) { this.cache.rl = reloading; document.querySelector('.ammo').classList.toggle('rl', reloading); }
+  }
+  setTimer(ms) {
+    this._text('timer', fmtTime(ms));
+    $('timerWrap').classList.toggle('low', ms < 30000);
+  }
+  setKillLimit(n) { this._text('limitInfo', `FIRST TO ${n}`); }
+  setCrosshair(gap) {
+    if (this.cache.gap === gap) return;
+    this.cache.gap = gap;
+    $('crosshair').style.setProperty('--gap', `${gap}px`);
+  }
+  setProtection(on) { if (this.cache.pr !== on) { this.cache.pr = on; $('protect').classList.toggle('on', on); } }
+  setNet(text) { this._text('netinfo', text); }
+  setScores(list, meId) {
+    const me = list.find((p) => p.id === meId);
+    this._text('kCount', String(me ? me.k : 0));
+    this._text('dCount', String(me ? me.d : 0));
+    this._board($('sbBody'), list, meId);
+  }
+  _board(tbody, list, meId) {
+    tbody.textContent = '';
+    list.forEach((p, i) => {
+      const tr = document.createElement('tr');
+      if (p.id === meId) tr.className = 'me';
+      for (const v of [String(i + 1), p.n, String(p.k), String(p.d)]) {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    });
+  }
+  showScoreboard(v) { $('scoreboard').classList.toggle('hidden', !v); }
+
+  addKill(k, meId) {
+    const feed = $('killfeed');
+    const div = document.createElement('div');
+    div.className = 'feed' + (k.k === meId ? ' me' : k.v === meId ? ' dead' : '');
+    const a = document.createElement('span'); a.textContent = k.kn;
+    const w = document.createElement('span'); w.className = 'w'; w.textContent = '[AR]';
+    const v = document.createElement('span'); v.textContent = k.vn;
+    div.append(a, w, v);
+    if (k.hs) { const h = document.createElement('span'); h.className = 'hs'; h.textContent = '☠ HEADSHOT'; div.appendChild(h); }
+    this._feed(feed, div);
+  }
+  feedInfo(text) {
+    const div = document.createElement('div');
+    div.className = 'feed info';
+    div.textContent = text;
+    this._feed($('killfeed'), div);
+  }
+  _feed(feed, div) {
+    feed.appendChild(div);
+    while (feed.children.length > 6) feed.removeChild(feed.firstChild);
+    setTimeout(() => { div.style.opacity = '0'; setTimeout(() => div.remove(), 500); }, 5000);
+  }
+  notice(text, cls = '') {
+    const n = $('notice');
+    n.textContent = text;
+    n.className = '';
+    void n.offsetWidth; // restart animation
+    n.className = `show ${cls}`;
+  }
+  hitMarker(kind) {
+    const h = $('hitmarker');
+    h.className = `show ${kind}`;
+    clearTimeout(this._hm);
+    this._hm = setTimeout(() => { h.className = ''; }, 120);
+  }
+  damageFlash() {
+    const o = $('dmgOverlay');
+    o.style.transition = 'none'; o.style.opacity = '1';
+    requestAnimationFrame(() => requestAnimationFrame(() => { o.style.transition = 'opacity .6s'; o.style.opacity = '0'; }));
+  }
+  damageDir(deg) {
+    const d = $('dmgDir');
+    d.style.transition = 'none';
+    d.style.transform = `rotate(${deg}deg)`;
+    d.style.opacity = '1';
+    requestAnimationFrame(() => requestAnimationFrame(() => { d.style.transition = 'opacity .6s'; d.style.opacity = '0'; }));
+  }
+
+  // ---- overlays ----
+  showDeath(by, ms) {
+    $('deathBy').textContent = by;
+    $('death').classList.remove('hidden');
+    const end = performance.now() + ms;
+    clearInterval(this.deathTimer);
+    const tick = () => { $('deathCount').textContent = String(Math.max(0, Math.ceil((end - performance.now()) / 1000))); };
+    tick();
+    this.deathTimer = setInterval(tick, 100);
+  }
+  hideDeath() { clearInterval(this.deathTimer); $('death').classList.add('hidden'); }
+  showPause(show, title = 'PAUSED') {
+    $('pauseTitle').textContent = title;
+    $('resumeBtn').textContent = title === 'PAUSED' ? 'RESUME' : 'DEPLOY';
+    $('pause').classList.toggle('hidden', !show);
+  }
+  showGameOver(m, meId) {
+    $('goWinner').textContent = m.w ? `${m.w.n} (${m.w.k} kills)` : '—';
+    this._board($('goBody'), m.board, meId);
+    $('gameover').classList.remove('hidden');
+    const end = performance.now() + m.restartIn;
+    clearInterval(this.goTimer);
+    const tick = () => { $('goCount').textContent = String(Math.max(0, Math.ceil((end - performance.now()) / 1000))); };
+    tick();
+    this.goTimer = setInterval(tick, 200);
+  }
+  hideGameOver() { clearInterval(this.goTimer); $('gameover').classList.add('hidden'); }
+  showDisconnected() { $('disconnect').classList.remove('hidden'); }
+}
