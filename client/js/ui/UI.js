@@ -23,7 +23,7 @@ export class UI {
   setOnline(n) { this._text('onlineCount', String(n)); }
   setConn(ok) {
     const el = $('connStatus');
-    el.textContent = ok ? 'SERVER ONLINE' : 'CONNECTING TO SERVER…';
+    el.textContent = ok ? 'SERVER ONLINE' : 'WAKING UP SERVER… (can take up to 1 min, keep this page open)';
     el.className = ok ? 'ok' : 'bad';
     $('playBtn').disabled = !ok;
   }

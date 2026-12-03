@@ -3,7 +3,7 @@ import { SERVER_URL } from '../config.js';
 
 export class Network {
   constructor() {
-    const opts = { transports: ['websocket', 'polling'], reconnectionAttempts: 5 };
+    const opts = { transports: ['websocket', 'polling'], reconnectionAttempts: Infinity, reconnectionDelay: 1000, reconnectionDelayMax: 3000, timeout: 20000 };
     this.socket = SERVER_URL ? io(SERVER_URL, opts) : io(opts);
     this.rtt = 0;
     this.joined = false;
