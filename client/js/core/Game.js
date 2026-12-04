@@ -26,6 +26,8 @@ export class Game {
     this.killerId = null; this.deathPos = new THREE.Vector3(); this.deathAt = 0;
     this.stepDist = 0; this.fpsFrames = 0; this.fpsT = 0; this.fps = 0;
     this.sprinting = false;
+    this.eyeH = PLAYER.eye;
+    this.mode = 'ffa'; this.team = -1;
     this.v1 = new THREE.Vector3(); this.v2 = new THREE.Vector3(); this.rp = { x: 0, y: 0, z: 0 };
   }
 
@@ -34,6 +36,7 @@ export class Game {
     this.me = { id: res.id, name: res.name };
     this.code = res.code;
     this.token = res.token;
+    this.mode = res.mode; this.team = res.team;
     this.canvas = document.getElementById('game');
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' }));
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
@@ -88,7 +91,8 @@ export class Game {
     this.ammoBy = { ...res.mags };
     this.setWeaponLocal(res.weapon);
     this.matchState = res.match.s;
-    ui.setKillLimit(20);
+    ui.setKillLimit(this.mode === 'tdm' ? 30 : 20);
+    ui.setTeamScore(res.tk, this.mode === 'tdm');
     ui.setTimer(res.match.tl);
     ui.setScores(res.scores, this.me.id);
     ui.setHealth(this.hp);
@@ -178,6 +182,7 @@ export class Game {
     this.matchState = r.match.s;
     if (r.alive) this.local.spawn({ x: r.spawn.x, y: r.spawn.y, z: r.spawn.z, yaw: this.yaw });
     this.ui.setScores(r.scores, this.me.id);
+    this.ui.setTeamScore(r.tk, this.mode === 'tdm');
     this.ui.setHealth(this.hp);
     this.ui.hideDisconnected();
     this.outbox = []; this.acc = 0; this.snapT = 0;
@@ -193,6 +198,7 @@ export class Game {
     if (s.m.s !== this.matchState && s.m.s === 'playing') this.matchState = 'playing';
     this.ui.setTimer(s.m.tl);
     this.world.packs.forEach((g, i) => { g.userData.box.visible = !!((s.pk >> i) & 1); });
+    if (this.mode === 'tdm') this.ui.setTeamScore(s.tk, true);
     for (const e of s.p) {
       if (e.i === this.me.id) {
         if (this.alive && e.a) { this.hp = e.hp; this.ui.setHealth(e.hp); this.local.reconcile(e); }
@@ -278,6 +284,7 @@ export class Game {
       l: c && k.has('KeyA') ? 1 : 0, r: c && k.has('KeyD') ? 1 : 0,
       j: c && k.has('Space') ? 1 : 0,
       s: c && (k.has('ShiftLeft') || k.has('ShiftRight')) ? 1 : 0,
+      c: c && k.has('KeyC') ? 1 : 0,
     };
     this.outbox.push(this.local.tick(flags, this.yaw, this.pitch));
   }
@@ -309,7 +316,7 @@ export class Game {
       const yy = yaw + (Math.random() - 0.5) * sp, pp = clamp(pitch + (Math.random() - 0.5) * sp, -1.55, 1.55);
       const cp = Math.cos(pp);
       const dx = -Math.sin(yy) * cp, dy = Math.sin(pp), dz = -Math.cos(yy) * cp;
-      const oy = st.y + PLAYER.eye;
+      const oy = st.y + this.eyeH;
       const t = rayWorld(st.x, oy, st.z, dx, dy, dz, Math.min(120, w.range));
       const end = this.v2.set(st.x + dx * t, oy + dy * t, st.z + dz * t);
       this.effects.tracer(this.v1, end);
@@ -321,7 +328,9 @@ export class Game {
     const cam = this.camera;
     if (this.alive) {
       this.local.renderPos(alpha, this.rp);
-      cam.position.set(this.rp.x, this.rp.y + PLAYER.eye, this.rp.z);
+      const eyeT = this.local.state.crouch ? PLAYER.crouchEye : PLAYER.eye;
+      this.eyeH += (eyeT - this.eyeH) * Math.min(1, dt * 14);
+      cam.position.set(this.rp.x, this.rp.y + this.eyeH, this.rp.z);
       cam.rotation.set(this.pitch + this.camKick, this.yaw, 0);
     } else {
       const t = (now - this.deathAt) / 1000;
@@ -354,7 +363,7 @@ export class Game {
     const st = this.local.state;
     const speed = Math.hypot(st.vx, st.vz);
     const k = this.input.keys;
-    this.sprinting = this.alive && this.input.locked && (k.has('ShiftLeft') || k.has('ShiftRight')) && k.has('KeyW') && speed > 6;
+    this.sprinting = this.alive && this.input.locked && !this.local.state.crouch && (k.has('ShiftLeft') || k.has('ShiftRight')) && k.has('KeyW') && speed > 6;
 
     this.remote.update(this.serverNow() - INTERP_DELAY_MS, dt, nowMs);
     this.effects.update(dt);

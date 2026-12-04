@@ -19,7 +19,7 @@ function sanitizeInput(raw, lastSeq) {
   if (typeof pitch !== 'number' || !Number.isFinite(pitch)) return null;
   return {
     seq,
-    f: !!raw.f, b: !!raw.b, l: !!raw.l, r: !!raw.r, j: !!raw.j, s: !!raw.s,
+    f: !!raw.f, b: !!raw.b, l: !!raw.l, r: !!raw.r, j: !!raw.j, s: !!raw.s, c: !!raw.c,
     yaw,
     pitch: clamp(pitch, -1.55, 1.55),
   };
@@ -45,6 +45,9 @@ function joinAck(room, p) {
     token: p.token,
     name: p.name,
     color: p.color,
+    team: p.team,
+    mode: room.mode,
+    tk: room.teamKills,
     alive: p.alive,
     spawn: { x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
     hp: Math.ceil(p.hp),
@@ -82,9 +85,10 @@ export function registerSocketHandlers(io, manager) {
       socket.join(room.channel);
     };
 
-    socket.on('createRoom', (ack) => {
+    socket.on('createRoom', (data, ack) => {
+      if (typeof data === 'function') { ack = data; data = {}; }
       if (typeof ack !== 'function' || !okRoom()) return;
-      const room = manager.create();
+      const room = manager.create(data && data.mode);
       if (!room) return ack({ ok: false, error: 'Server is busy, try again in a minute' });
       enter(room);
       ack({ ok: true, code: room.code, info: room.lobbyInfo() });
@@ -108,7 +112,7 @@ export function registerSocketHandlers(io, manager) {
       if (socket.data.player) return ack({ ok: false, error: 'Already joined' });
       if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
 
-      const p = room.addPlayer(socket.id, sanitizeName(data && data.name));
+      const p = room.addPlayer(socket.id, sanitizeName(data && data.name), data && data.team);
       socket.data.player = p;
       ack(joinAck(room, p));
       socket.to(room.channel).emit('playerJoined', p.pub());

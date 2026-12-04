@@ -9,6 +9,7 @@ export class Player {
     this.socketId = socketId;
     this.name = name;
     this.color = color;
+    this.team = -1; // -1 = free-for-all, 0 = red, 1 = blue
     this.weapon = WEAPONS[DEFAULT_WEAPON];
     this.state = createState();
     this.hp = PLAYER.maxHealth;
@@ -32,6 +33,6 @@ export class Player {
     this.awayTimer = null;
   }
   pub() {
-    return { id: this.id, name: this.name, color: this.color, k: this.kills, d: this.deaths };
+    return { id: this.id, name: this.name, color: this.color, t: this.team, k: this.kills, d: this.deaths };
   }
 }

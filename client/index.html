@@ -25,6 +25,10 @@
     <div class="tag">TACTICAL ARENA // FREE-FOR-ALL</div>
     <label for="username">CALLSIGN</label>
     <input id="username" maxlength="16" placeholder="Enter username" autocomplete="off" spellcheck="false">
+    <select id="modeSelect">
+      <option value="ffa">MODE: FREE-FOR-ALL</option>
+      <option value="tdm">MODE: TEAM DEATHMATCH (RED vs BLUE)</option>
+    </select>
     <button id="createBtn" class="btn primary" disabled>CREATE ROOM</button>
     <div class="or">— OR JOIN WITH A CODE —</div>
     <div class="row">
@@ -45,10 +49,18 @@
     <div class="logo small">MULTIPLAYER LOBBY</div>
     <div class="roomcode"><small>ROOM CODE — SHARE WITH FRIENDS</small><b id="roomCode">-----</b><button id="copyBtn" class="btn ghost">COPY INVITE LINK</button></div>
     <div class="lobby-info">
-      <div><small>MODE</small><b>FREE-FOR-ALL</b></div>
+      <div><small>MODE</small><b id="lobbyMode">FREE-FOR-ALL</b></div>
       <div><small>KILL LIMIT</small><b id="lobbyKillLimit">20</b></div>
       <div><small>PLAYERS</small><b><span id="lobbyCount">0</span>/<span id="lobbyMax">16</span></b></div>
       <div><small>MATCH</small><b id="lobbyState">—</b></div>
+    </div>
+    <div id="teamPick" class="hidden">
+      <div class="roster-title">CHOOSE YOUR TEAM</div>
+      <div class="row">
+        <button class="btn ghost on" data-team="auto">AUTO</button>
+        <button class="btn ghost red" data-team="0">RED</button>
+        <button class="btn ghost blue" data-team="1">BLUE</button>
+      </div>
     </div>
     <div class="roster-title">PLAYERS IN MATCH</div>
     <ul id="lobbyRoster"></ul>
@@ -67,7 +79,7 @@
   <div id="dmgOverlay"></div>
   <div id="dmgDir"></div>
   <div class="stats"><div><small>KILLS</small><b id="kCount">0</b></div><div><small>DEATHS</small><b id="dCount">0</b></div></div>
-  <div id="timerWrap"><b id="timer">10:00</b><small id="limitInfo">FIRST TO 20</small></div>
+  <div id="timerWrap"><div id="teamScore" class="hidden"><i class="r">RED <b id="tsR">0</b></i><i class="b"><b id="tsB">0</b> BLUE</i></div><b id="timer">10:00</b><small id="limitInfo">FIRST TO 20</small></div>
   <div id="killfeed"></div>
   <div id="notice"></div>
   <div id="protect">SPAWN PROTECTION</div>

@@ -8,7 +8,7 @@ export class SpawnManager {
   }
   pick(players, self, now) {
     const enemies = [];
-    for (const p of players.values()) if (p !== self && p.alive) enemies.push(p);
+    for (const p of players.values()) if (p !== self && p.alive && (self.team < 0 || p.team !== self.team)) enemies.push(p);
     let best = -Infinity;
     let bi = 0;
     SPAWNS.forEach(([x, z], i) => {

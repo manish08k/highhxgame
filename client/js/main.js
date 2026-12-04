@@ -27,6 +27,14 @@ function validName() {
   return n;
 }
 
+let team = 'auto';
+document.querySelectorAll('#teamPick [data-team]').forEach((b) => {
+  b.onclick = () => {
+    team = b.dataset.team;
+    document.querySelectorAll('#teamPick [data-team]').forEach((x) => x.classList.toggle('on', x === b));
+  };
+});
+
 function enterLobby(r) {
   ui.setRoom(r.code);
   ui.setLobby(r.info);
@@ -39,7 +47,7 @@ $('createBtn').onclick = async () => {
   if (!validName()) return;
   audio.init();
   $('createBtn').disabled = true;
-  try { enterLobby(await net.createRoom()); }
+  try { enterLobby(await net.createRoom($('modeSelect').value)); }
   catch (e) { alert(e.message); }
   $('createBtn').disabled = false;
 };
@@ -76,7 +84,7 @@ $('joinBtn').onclick = async () => {
   audio.init();
   $('joinBtn').disabled = true;
   try {
-    const res = await net.join(name);
+    const res = await net.join(name, team);
     ui.screen(null);
     new Game({ net, ui, audio }).start(res);
   } catch (err) {

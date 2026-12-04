@@ -30,12 +30,12 @@ export class Network {
   }
   resume(code, id, token) { return this._ack('resume', { code, id, token }); }
   switchWeapon(w) { this.socket.emit('switch', { w }); }
-  createRoom() { return this._ack('createRoom'); }
+  createRoom(mode) { return this._ack('createRoom', { mode }); }
   joinRoom(code) { return this._ack('joinRoom', { code }); }
   leaveRoom() { this.socket.emit('leaveRoom'); }
-  join(name) {
+  join(name, team = 'auto') {
     return new Promise((resolve, reject) => {
-      this.socket.timeout(6000).emit('join', { name }, (err, res) => {
+      this.socket.timeout(6000).emit('join', { name, team: team === 'auto' ? null : Number(team) }, (err, res) => {
         if (err) return reject(new Error('Server timeout'));
         if (!res || !res.ok) return reject(new Error((res && res.error) || 'Join failed'));
         this.joined = true;

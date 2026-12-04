@@ -215,6 +215,57 @@ ok('leaving removes player + notifies others');
   pd.away = true; clearTimeout(pd.awayTimer); room.removePlayer(pd);
 }
 
+// ---- crouch (shared deterministic sim) ----
+{
+  const st = createState(-20, 0, 5, 0, 0);
+  stepPlayer(st, { seq: 1, f: 1, b: 0, l: 0, r: 0, j: 0, s: 1, c: 1, yaw: 0, pitch: 0 });
+  assert.equal(st.crouch, true);
+  assert.ok(Math.abs(Math.hypot(st.vx, st.vz) - 2.6) < 1e-9, 'crouch speed');
+  stepPlayer(st, { seq: 2, f: 0, b: 0, l: 0, r: 0, j: 1, s: 0, c: 1, yaw: 0, pitch: 0 });
+  assert.equal(st.onGround, true, 'cannot jump while crouched');
+  stepPlayer(st, { seq: 3, f: 0, b: 0, l: 0, r: 0, j: 0, s: 0, c: 0, yaw: 0, pitch: 0 });
+  assert.equal(st.crouch, false);
+  ok('crouch: slower, no sprint/jump, stands up when free');
+}
+
+// ---- team deathmatch ----
+{
+  const T = [client(), client(), client()];
+  await waitFor(() => T.every((c) => c.connected), 3000, 'T connect');
+  const made = await ack(T[0], 'createRoom', { mode: 'tdm' });
+  assert.ok(made.ok);
+  const troom = manager.get(made.code);
+  assert.equal(troom.mode, 'tdm');
+  await ack(T[1], 'joinRoom', { code: made.code });
+  await ack(T[2], 'joinRoom', { code: made.code });
+  const j0 = await ack(T[0], 'join', { name: 'Red1', team: 0 });
+  const j1 = await ack(T[1], 'join', { name: 'Blu1', team: 0 }); // wants red but red is not smaller -> balanced to blue
+  const j2 = await ack(T[2], 'join', { name: 'Red2', team: 0 });
+  assert.equal(j0.team, 0); assert.equal(j1.team, 1); assert.equal(j2.team, 0);
+  assert.equal(j0.mode, 'tdm');
+  ok('team room: balanced auto-assignment (2v1), team picker respected when it keeps teams even');
+
+  const [p0, p1, p2] = [j0, j1, j2].map((j) => troom.players.get(j.id));
+  p0.state = createState(-20, 0, 8, 0, 0);    // shooter (red), faces -Z
+  p2.state = createState(-20, 0, 2, 0, 0);    // teammate in the line of fire
+  p1.state = createState(-20, 0, -6, 0, 0);   // enemy (blue) behind teammate
+  for (const p of [p0, p1, p2]) p.protectedUntil = 0;
+  await sleep(150);
+  T[0].emit('shoot', { t: Date.now(), yaw: 0, pitch: Math.atan2(0.9 - 1.65, 14) });
+  await waitFor(() => p1.hp < 100, 1500, 'enemy hit through teammate');
+  assert.equal(p2.hp, 100);
+  ok('no friendly fire: bullets pass through teammates and hit the enemy');
+
+  // team score + win at team kill limit
+  troom.teamKills = [MATCH.teamKillLimit - 1, 0];
+  p1.hp = 20;
+  p0.nextFireAt = 0;
+  T[0].emit('shoot', { t: Date.now(), yaw: 0, pitch: Math.atan2(0.9 - 1.65, 14) });
+  await waitFor(() => T[0].has('match', (m) => m.s === 'over' && m.w.team === 0 && m.w.n === 'RED TEAM'), 2000, 'team win');
+  ok('team kills counted, first team to the limit wins the match');
+  T.forEach((c) => c.close());
+}
+
 // spam / invalid payloads don't crash
 A.emit('inputs', 'garbage'); A.emit('shoot', null); A.emit('inputs', [{ seq: 'x' }]); A.emit('join'); 
 await sleep(100);

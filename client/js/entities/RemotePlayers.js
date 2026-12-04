@@ -93,14 +93,14 @@ function makeTag() {
   spr.position.y = 2.15;
   return { spr, c, g: c.getContext('2d'), tex, hp: -1 };
 }
-function drawTag(tag, name, hp) {
+function drawTag(tag, name, hp, team) {
   const { g, c } = tag;
   g.clearRect(0, 0, c.width, c.height);
   g.font = '700 30px Rajdhani, Segoe UI, sans-serif';
   g.textAlign = 'center';
   g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.85)';
   g.strokeText(name, 128, 28);
-  g.fillStyle = '#fff'; g.fillText(name, 128, 28);
+  g.fillStyle = team === 0 ? '#ff9a9e' : team === 1 ? '#9ccbff' : '#fff'; g.fillText(name, 128, 28);
   g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(36, 40, 184, 10);
   g.fillStyle = hp > 50 ? '#46c37b' : hp > 25 ? '#e8b923' : '#e5484d';
   g.fillRect(38, 42, 180 * (hp / 100), 6);
@@ -121,7 +121,7 @@ export class RemotePlayers {
     model.add(tag.spr);
     model.visible = false;
     this.scene.add(model);
-    this.map.set(info.id, { info, model, tag, buf: [], dead: false, deadAt: 0, phase: 0, flashUntil: 0 });
+    this.map.set(info.id, { info, model, tag, buf: [], dead: false, deadAt: 0, phase: 0, flashUntil: 0, crouchK: 0 });
   }
   remove(id) {
     const e = this.map.get(id);
@@ -134,7 +134,7 @@ export class RemotePlayers {
   push(id, t, s) {
     const e = this.map.get(id);
     if (!e) return;
-    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w });
+    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, c: s.c });
     if (e.buf.length > 40) e.buf.shift();
   }
   flash(id, now) {
@@ -173,7 +173,11 @@ export class RemotePlayers {
       const sw = Math.sin(e.phase) * 0.8 * Math.min(1, speed / 5);
       m.userData.legs[0].rotation.x = sw;
       m.userData.legs[1].rotation.x = -sw;
-      m.userData.upper.position.y = Math.abs(Math.sin(e.phase)) * 0.025 * Math.min(1, speed / 5);
+      e.crouchK += ((a.c ? 1 : 0) - e.crouchK) * Math.min(1, dt * 14);
+      const ck = e.crouchK;
+      m.userData.legs.forEach((lg) => { lg.scale.y = 1 - 0.5 * ck; lg.position.y = 0.92 - 0.45 * ck; });
+      m.userData.upper.position.y = Math.abs(Math.sin(e.phase)) * 0.025 * Math.min(1, speed / 5) - 0.45 * ck;
+      e.tag.spr.position.y = 2.15 - 0.45 * ck;
       const look = WEAPON_LOOK[a.w] || WEAPON_LOOK[0];
       m.userData.gun.scale.set(look.x, look.y, look.z);
 
@@ -188,7 +192,7 @@ export class RemotePlayers {
         m.rotation.x = 0;
         e.tag.spr.visible = true;
         m.visible = !a.pr || Math.floor(now / 90) % 2 === 0;
-        if (e.tag.hp !== a.hp) drawTag(e.tag, e.info.name, a.hp);
+        if (e.tag.hp !== a.hp) drawTag(e.tag, e.info.name, a.hp, e.info.t);
       }
       if (e.flashUntil && now > e.flashUntil) { m.userData.flash.visible = false; e.flashUntil = 0; }
     }

@@ -18,9 +18,9 @@ export class RoomManager {
     } while (this.rooms.has(c));
     return c;
   }
-  create() {
+  create(mode = 'ffa') {
     if (this.rooms.size >= MAX_ROOMS) return null;
-    const room = new GameRoom(this.io, this.makeCode());
+    const room = new GameRoom(this.io, this.makeCode(), mode === 'tdm' ? 'tdm' : 'ffa');
     room.start();
     this.rooms.set(room.code, room);
     return room;

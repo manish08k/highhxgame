@@ -28,7 +28,13 @@ export class UI {
     $('createBtn').disabled = !ok;
     $('joinRoomBtn').disabled = !ok;
   }
+  setTeamScore(tk, on) {
+    $('teamScore').classList.toggle('hidden', !on);
+    if (on) { this._text('tsR', String(tk[0])); this._text('tsB', String(tk[1])); }
+  }
   setLobby(info) {
+    this._text('lobbyMode', info.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE-FOR-ALL');
+    $('teamPick').classList.toggle('hidden', info.mode !== 'tdm');
     this._text('lobbyCount', String(info.count));
     this._text('lobbyMax', String(info.max));
     this._text('lobbyKillLimit', String(info.killLimit));
@@ -46,6 +52,7 @@ export class UI {
     }
     for (const p of info.names) {
       const li = document.createElement('li');
+      if (p.t >= 0) li.className = `t${p.t}`;
       const a = document.createElement('span'); a.textContent = p.n;
       const b = document.createElement('span'); b.textContent = `${p.k} K`;
       li.append(a, b);
@@ -90,7 +97,7 @@ export class UI {
     tbody.textContent = '';
     list.forEach((p, i) => {
       const tr = document.createElement('tr');
-      if (p.id === meId) tr.className = 'me';
+      tr.className = (p.t >= 0 ? `t${p.t} ` : '') + (p.id === meId ? 'me' : '');
       for (const v of [String(i + 1), p.n, String(p.k), String(p.d)]) {
         const td = document.createElement('td');
         td.textContent = v;
@@ -105,9 +112,9 @@ export class UI {
     const feed = $('killfeed');
     const div = document.createElement('div');
     div.className = 'feed' + (k.k === meId ? ' me' : k.v === meId ? ' dead' : '');
-    const a = document.createElement('span'); a.textContent = k.kn;
+    const a = document.createElement('span'); a.textContent = k.kn; if (k.kt >= 0) a.className = `t${k.kt}`;
     const w = document.createElement('span'); w.className = 'w'; w.textContent = `[${k.w}]`;
-    const v = document.createElement('span'); v.textContent = k.vn;
+    const v = document.createElement('span'); v.textContent = k.vn; if (k.vt >= 0) v.className = `t${k.vt}`;
     div.append(a, w, v);
     if (k.hs) { const h = document.createElement('span'); h.className = 'hs'; h.textContent = '☠ HEADSHOT'; div.appendChild(h); }
     this._feed(feed, div);

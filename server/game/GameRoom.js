@@ -11,8 +11,10 @@ import { clamp, num, r2, r3 } from '../util.js';
 // One authoritative deathmatch room. All damage, health, kills, deaths, ammo, pickups and
 // respawns are decided here; clients only send inputs and "fire"/"switch"/"reload" requests.
 export class GameRoom {
-  constructor(io, code) {
+  constructor(io, code, mode = 'ffa') {
     this.io = io;
+    this.mode = mode; // 'ffa' | 'tdm'
+    this.teamKills = [0, 0];
     this.code = code;
     this.channel = `room:${code}`;
     this.players = new Map();
@@ -91,7 +93,7 @@ export class GameRoom {
             }
           }
         } else p.queue.length = 0;
-        p.history.push({ t: now, x: p.state.x, y: p.state.y, z: p.state.z });
+        p.history.push({ t: now, x: p.state.x, y: p.state.y, z: p.state.z, c: p.state.crouch ? 1 : 0 });
         while (p.history.length && p.history[0].t < now - 1000) p.history.shift();
       } else {
         p.queue.length = 0;
@@ -114,14 +116,25 @@ export class GameRoom {
     return n;
   }
 
-  addPlayer(socketId, name) {
+  assignTeam(pref) {
+    const c = [0, 0];
+    for (const p of this.players.values()) if (p.team >= 0) c[p.team]++;
+    if ((pref === 0 || pref === 1) && c[pref] <= c[1 - pref]) return pref; // keep teams balanced (max diff 1)
+    if (c[0] === c[1]) return Math.random() < 0.5 ? 0 : 1;
+    return c[0] < c[1] ? 0 : 1;
+  }
+
+  addPlayer(socketId, name, prefTeam) {
     const now = Date.now();
     if (this.players.size === 0) {
       this.state = 'playing';
       this.matchEndsAt = now + MATCH.timeLimitMs;
       this.packs.forEach((pk) => { pk.active = true; });
+      this.teamKills = [0, 0];
     }
-    const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), this.colorCounter++ % 8);
+    const team = this.mode === 'tdm' ? this.assignTeam(prefTeam) : -1;
+    const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), team >= 0 ? team : this.colorCounter++ % 8);
+    p.team = team;
     this.players.set(p.id, p);
     this.respawn(p, now, true);
     return p;
@@ -195,10 +208,10 @@ export class GameRoom {
 
     const st = p.state;
     const speed = Math.hypot(st.vx, st.vz);
-    const spread = ((w.spreadBase + (speed > 0.5 ? w.spreadMove : 0) + (st.onGround ? 0 : w.spreadAir)) * Math.PI) / 180;
+    const spread = ((w.spreadBase + (speed > 0.5 ? w.spreadMove : 0) + (st.onGround ? 0 : w.spreadAir)) * (st.crouch ? 0.6 : 1) * Math.PI) / 180;
     const baseYaw = num(data.yaw, st.yaw);
     const basePitch = clamp(num(data.pitch, st.pitch), -1.55, 1.55);
-    const o = [st.x, st.y + PLAYER.eye, st.z];
+    const o = [st.x, st.y + (st.crouch ? PLAYER.crouchEye : PLAYER.eye), st.z];
     const T = clamp(num(data.t, now - 100), now - 350, now);
 
     const ends = [];
@@ -270,19 +283,21 @@ export class GameRoom {
     vic.history.length = 0;
     vic.reloadingUntil = 0;
     if (att !== vic) att.kills++;
+    if (this.mode === 'tdm' && att !== vic && att.team >= 0) this.teamKills[att.team]++;
     this.io.to(this.channel).emit('kill', {
-      k: att.id, kn: att.name, v: vic.id, vn: vic.name, w: att.weapon.tag, hs: head ? 1 : 0,
+      k: att.id, kn: att.name, kt: att.team, v: vic.id, vn: vic.name, vt: vic.team, w: att.weapon.tag, hs: head ? 1 : 0,
     });
     this.toPlayer(vic, 'died', { by: att.id, bn: att.name, ms: MATCH.respawnMs });
     this.broadcastScores();
-    if (att.kills >= MATCH.killLimit) this.endMatch(now, att);
+    if (this.mode === 'tdm') { if (this.teamKills[att.team] >= MATCH.teamKillLimit) this.endMatch(now); }
+    else if (att.kills >= MATCH.killLimit) this.endMatch(now, att);
   }
 
   // ---- match ----
   sorted() {
     return [...this.players.values()]
       .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
-      .map((p) => ({ id: p.id, n: p.name, k: p.kills, d: p.deaths }));
+      .map((p) => ({ id: p.id, n: p.name, t: p.team, k: p.kills, d: p.deaths }));
   }
 
   endMatch(now, winner) {
@@ -290,10 +305,16 @@ export class GameRoom {
     this.state = 'over';
     this.restartAt = now + MATCH.restartMs;
     const board = this.sorted();
-    const w = winner
-      ? { id: winner.id, n: winner.name, k: winner.kills }
-      : board[0] ? { id: board[0].id, n: board[0].n, k: board[0].k } : null;
-    this.io.to(this.channel).emit('match', { s: 'over', w, board, restartIn: MATCH.restartMs });
+    let w;
+    if (this.mode === 'tdm') {
+      const [r, b] = this.teamKills;
+      w = r === b ? { n: 'DRAW', k: r, team: -1 } : { n: r > b ? 'RED TEAM' : 'BLUE TEAM', k: Math.max(r, b), team: r > b ? 0 : 1 };
+    } else {
+      w = winner
+        ? { id: winner.id, n: winner.name, k: winner.kills }
+        : board[0] ? { id: board[0].id, n: board[0].n, k: board[0].k } : null;
+    }
+    this.io.to(this.channel).emit('match', { s: 'over', w, board, tk: this.teamKills, mode: this.mode, restartIn: MATCH.restartMs });
     this.broadcastLobby();
   }
 
@@ -301,6 +322,7 @@ export class GameRoom {
     this.state = 'playing';
     this.matchEndsAt = now + MATCH.timeLimitMs;
     this.packs.forEach((pk) => { pk.active = true; });
+    this.teamKills = [0, 0];
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; }
     for (const p of this.players.values()) this.respawn(p, now);
     this.io.to(this.channel).emit('match', { s: 'playing', tl: MATCH.timeLimitMs });
@@ -318,8 +340,10 @@ export class GameRoom {
       max: MATCH.maxPlayers,
       state: this.state,
       tl: Math.max(0, this.matchEndsAt - Date.now()),
-      killLimit: MATCH.killLimit,
-      names: [...this.players.values()].map((p) => ({ n: p.name, k: p.kills })),
+      mode: this.mode,
+      killLimit: this.mode === 'tdm' ? MATCH.teamKillLimit : MATCH.killLimit,
+      tk: this.teamKills,
+      names: [...this.players.values()].map((p) => ({ n: p.name, k: p.kills, t: p.team })),
     };
   }
   broadcastLobby() { this.io.to(this.channel).emit('lobby', this.lobbyInfo()); }
@@ -336,6 +360,7 @@ export class GameRoom {
         hp: Math.ceil(p.hp), a: p.alive ? 1 : 0, g: s.onGround ? 1 : 0,
         sq: p.seq, pr: now < p.protectedUntil ? 1 : 0,
         w: WEAPON_ORDER.indexOf(p.weapon.id),
+        c: s.crouch ? 1 : 0, tm: p.team,
       });
     }
     let pk = 0;
@@ -344,6 +369,7 @@ export class GameRoom {
       t: now,
       m: { s: this.state, tl: Math.max(0, this.matchEndsAt - now) },
       pk,
+      tk: this.teamKills,
       p: arr,
     });
   }
