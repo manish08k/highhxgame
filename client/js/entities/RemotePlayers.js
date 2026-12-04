@@ -2,63 +2,84 @@ import * as THREE from 'three';
 import { PLAYER_COLORS } from '../config.js';
 import { makeGlowTexture } from '../world/Effects.js';
 
-const geo = (w, h, d, ty = 0) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(0, ty, 0); return g; };
-const G = {
-  leg: geo(0.2, 0.8, 0.22, -0.4),
-  arm: geo(0.14, 0.5, 0.14, -0.25),
-  torso: geo(0.56, 0.64, 0.3),
-  stripe: geo(0.58, 0.09, 0.32),
-  head: geo(0.3, 0.3, 0.32),
-  visor: geo(0.26, 0.08, 0.05),
-  pack: geo(0.4, 0.45, 0.18),
-  gun: geo(0.07, 0.1, 0.7),
-};
 let glow = null;
+const WEAPON_LOOK = [ { z: 1, y: 1, x: 1 }, { z: 0.65, y: 0.95, x: 0.9 }, { z: 1.15, y: 1, x: 1.15 } ]; // ar, smg, sg
 
 function buildModel(color) {
   const m = new THREE.Group();
   m.rotation.order = 'YXZ';
-  const suit = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.85 });
-  const vest = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.8 });
-  const helmet = new THREE.MeshStandardMaterial({ color: 0x23282d, roughness: 0.7 });
-  const accent = new THREE.MeshStandardMaterial({ color, roughness: 0.6, emissive: color, emissiveIntensity: 0.3 });
-  const metal = new THREE.MeshStandardMaterial({ color: 0x1b1d21, metalness: 0.7, roughness: 0.5 });
-  const add = (parent, g, mt, x, y, z) => {
-    const me = new THREE.Mesh(g, mt);
+  const mt = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
+  const suit = mt(0x2f3629), vest = mt(0x1f242a), plate = mt(0x3b424a), skin = mt(0xc89a76, { roughness: 0.7 });
+  const boot = mt(0x16181b), glove = mt(0x15171a), helmet = mt(0x2a3038, { roughness: 0.6 });
+  const accent = mt(color, { roughness: 0.5, emissive: color, emissiveIntensity: 0.35 });
+  const metal = mt(0x1b1d21, { metalness: 0.7, roughness: 0.45 });
+  const add = (parent, w, h, d, material, x, y, z) => {
+    const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     me.position.set(x, y, z);
     me.castShadow = true;
     parent.add(me);
     return me;
   };
-  const legs = [];
-  for (const sx of [-0.13, 0.13]) {
-    const p = new THREE.Group();
-    p.position.set(sx, 0.8, 0);
-    add(p, G.leg, suit, 0, 0, 0);
-    m.add(p);
-    legs.push(p);
-  }
-  add(m, G.torso, vest, 0, 1.12, 0);
-  add(m, G.stripe, accent, 0, 1.3, 0);
-  add(m, G.pack, suit, 0, 1.15, 0.22);
-  add(m, G.head, helmet, 0, 1.62, 0);
-  add(m, G.visor, accent, 0, 1.62, -0.17);
 
+  // legs (pivot at hip)
+  const legs = [];
+  for (const sx of [-0.12, 0.12]) {
+    const leg = new THREE.Group();
+    leg.position.set(sx, 0.92, 0);
+    add(leg, 0.19, 0.46, 0.21, suit, 0, -0.23, 0);       // thigh
+    add(leg, 0.2, 0.12, 0.07, accent, 0, -0.46, -0.1);   // knee pad
+    add(leg, 0.16, 0.42, 0.18, suit, 0, -0.67, 0);       // shin
+    add(leg, 0.19, 0.12, 0.3, boot, 0, -0.86, -0.05);    // boot
+    m.add(leg);
+    legs.push(leg);
+  }
+
+  // upper body (bobs while walking)
+  const upper = new THREE.Group();
+  m.add(upper);
+  add(upper, 0.4, 0.18, 0.25, suit, 0, 0.97, 0);          // pelvis
+  add(upper, 0.36, 0.2, 0.23, suit, 0, 1.14, 0);          // abdomen
+  add(upper, 0.5, 0.34, 0.27, suit, 0, 1.4, 0);           // chest
+  add(upper, 0.54, 0.36, 0.34, vest, 0, 1.4, 0);          // plate carrier
+  add(upper, 0.4, 0.06, 0.02, accent, 0, 1.52, -0.18);    // chest stripe
+  for (const sx of [-0.16, 0, 0.16]) add(upper, 0.12, 0.12, 0.07, plate, sx, 1.26, -0.2); // pouches
+  add(upper, 0.4, 0.12, 0.3, vest, 0, 1.2, 0);            // belt
+  for (const sx of [-0.33, 0.33]) add(upper, 0.17, 0.1, 0.22, plate, sx, 1.57, 0); // shoulder pads
+  add(upper, 0.1, 0.1, 0.1, skin, 0, 1.6, 0);             // neck
+  add(upper, 0.2, 0.22, 0.22, skin, 0, 1.66, 0);          // head
+  add(upper, 0.3, 0.12, 0.32, helmet, 0, 1.78, 0.0);      // helmet
+  add(upper, 0.32, 0.04, 0.36, helmet, 0, 1.73, -0.02);   // brim
+  add(upper, 0.3, 0.05, 0.33, accent, 0, 1.75, 0);        // helmet band
+  add(upper, 0.22, 0.07, 0.05, accent, 0, 1.67, -0.12);   // glowing goggles
+  add(upper, 0.2, 0.09, 0.06, boot, 0, 1.58, -0.11);      // face mask
+  add(upper, 0.38, 0.42, 0.16, suit, 0, 1.38, 0.26);      // backpack
+  add(upper, 0.3, 0.1, 0.12, plate, 0, 1.2, 0.3);         // bedroll
+  const ant = add(upper, 0.02, 0.4, 0.02, metal, 0.14, 1.72, 0.28); ant.rotation.z = -0.1;
+
+  // arms + gun (aim group pivots at shoulder height with pitch)
   const aim = new THREE.Group();
-  aim.position.set(0, 1.35, 0);
-  m.add(aim);
-  const ra = add(aim, G.arm, suit, 0.3, 0, 0); ra.rotation.x = Math.PI / 2;
-  const la = add(aim, G.arm, suit, 0.02, -0.08, -0.05); la.rotation.x = Math.PI / 2;
-  add(aim, G.gun, metal, 0.2, -0.08, -0.5);
+  aim.position.set(0, 1.5, 0);
+  upper.add(aim);
+  add(aim, 0.11, 0.11, 0.5, suit, 0.22, -0.06, -0.22);      // right arm
+  add(aim, 0.11, 0.11, 0.1, glove, 0.13, -0.12, -0.5);      // right hand
+  add(aim, 0.11, 0.11, 0.55, suit, -0.12, -0.08, -0.3);     // left arm
+  add(aim, 0.11, 0.11, 0.1, glove, -0.02, -0.12, -0.78);    // left hand
+  const gun = new THREE.Group();
+  gun.position.set(0.1, -0.12, -0.45);
+  aim.add(gun);
+  add(gun, 0.06, 0.1, 0.55, metal, 0, 0, 0);                // body
+  add(gun, 0.03, 0.03, 0.35, metal, 0, 0.01, -0.45);        // barrel
+  add(gun, 0.05, 0.14, 0.08, metal, 0, -0.11, 0.0);         // magazine
+  add(gun, 0.05, 0.1, 0.2, plate, 0, -0.01, 0.35);          // stock
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(0.2, -0.08, -0.88);
+  muzzle.position.set(0.1, -0.1, -0.98);
   aim.add(muzzle);
   glow = glow || makeGlowTexture();
   const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xffc070, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
   flash.scale.setScalar(0.6);
   flash.visible = false;
   muzzle.add(flash);
-  m.userData = { legs, aim, muzzle, flash };
+  m.userData = { legs, aim, upper, gun, muzzle, flash };
   return m;
 }
 
@@ -113,7 +134,7 @@ export class RemotePlayers {
   push(id, t, s) {
     const e = this.map.get(id);
     if (!e) return;
-    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr });
+    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w });
     if (e.buf.length > 40) e.buf.shift();
   }
   flash(id, now) {
@@ -152,6 +173,9 @@ export class RemotePlayers {
       const sw = Math.sin(e.phase) * 0.8 * Math.min(1, speed / 5);
       m.userData.legs[0].rotation.x = sw;
       m.userData.legs[1].rotation.x = -sw;
+      m.userData.upper.position.y = Math.abs(Math.sin(e.phase)) * 0.025 * Math.min(1, speed / 5);
+      const look = WEAPON_LOOK[a.w] || WEAPON_LOOK[0];
+      m.userData.gun.scale.set(look.x, look.y, look.z);
 
       if (!a.a) {
         if (!e.dead) { e.dead = true; e.deadAt = now; }

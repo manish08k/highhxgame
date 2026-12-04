@@ -59,13 +59,36 @@ export class AudioManager {
     o.start(t); o.stop(t + dur + 0.02);
   }
 
-  shot({ gain = 1, pan = 0 } = {}) {
+  shot({ gain = 1, pan = 0, kind = 'ar' } = {}) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const out = this._out(gain, pan);
-    this._noise(out, t, 0.14, 'lowpass', 5200, 380, 1);
-    this._noise(out, t, 0.04, 'highpass', 3000, 3000, 0.5);
-    this._tone(out, t, 170, 45, 0.11, 0.9);
+    if (kind === 'sg') {
+      this._noise(out, t, 0.38, 'lowpass', 3600, 200, 1.3);
+      this._noise(out, t, 0.06, 'highpass', 2500, 2500, 0.6);
+      this._tone(out, t, 120, 28, 0.24, 1.2);
+    } else if (kind === 'smg') {
+      this._noise(out, t, 0.09, 'lowpass', 6500, 500, 0.9);
+      this._noise(out, t, 0.03, 'highpass', 3500, 3500, 0.4);
+      this._tone(out, t, 230, 60, 0.07, 0.7);
+    } else {
+      this._noise(out, t, 0.14, 'lowpass', 5200, 380, 1);
+      this._noise(out, t, 0.04, 'highpass', 3000, 3000, 0.5);
+      this._tone(out, t, 170, 45, 0.11, 0.9);
+    }
+  }
+  pickup() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.5);
+    [523, 659, 784].forEach((f, i) => this._tone(out, t + i * 0.07, f, f, 0.16, 0.45, 'triangle'));
+  }
+  switch() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(0.45);
+    this._noise(out, t, 0.04, 'bandpass', 1800, 1500, 0.8, 0.1);
+    this._noise(out, t + 0.12, 0.05, 'bandpass', 2600, 2000, 0.8, 0.1);
   }
   reload() {
     if (!this.ctx) return;

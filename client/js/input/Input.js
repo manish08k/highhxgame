@@ -10,6 +10,7 @@ export class Input {
     this.onMove = null;
     this.onLockChange = null;
     this.onKeyDown = null;
+    this.onWheel = null;
     this._bind();
   }
   get locked() { return document.pointerLockElement === this.canvas; }
@@ -42,6 +43,7 @@ export class Input {
       if (!e.repeat && this.onKeyDown) this.onKeyDown(e.code);
       this.keys.add(e.code);
     });
+    window.addEventListener('wheel', (e) => { if (this.locked && this.onWheel && Math.abs(e.deltaY) > 2) this.onWheel(e.deltaY > 0 ? 1 : -1); }, { passive: true });
     window.addEventListener('keyup', (e) => { this.keys.delete(e.code); });
     window.addEventListener('blur', () => { this.keys.clear(); this.mouseDown = false; });
   }

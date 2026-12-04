@@ -91,6 +91,32 @@ mk(-37, -18, 3, 3, 2, 0, 'crate');
 mk(34, 22, 3, 3, 1, 0, 'crate');
 mk(37, 22, 3, 3, 2, 0, 'crate');
 
+// ---- Props (furniture, vehicles, barrels...). Each gets an invisible AABB collider; visuals live in client/js/world/Props.js
+export const PROPS = [];
+const DIMS = { couch: [2.2, 0.95, 0.9], table: [1.1, 0.7, 0.6], shelf: [2.0, 0.45, 2.0], barrel: [0.8, 0.8, 1.0], sandbag: [3.0, 0.8, 0.9], car: [4.4, 1.9, 1.5], lamp: [0.3, 0.3, 4.5] };
+function prop(type, x, z, rot = 0, color = 0) {
+  let [w, d, h] = DIMS[type];
+  if (Math.abs(rot) % 180 === 90) [w, d] = [d, w];
+  mk(x, z, w, d, h, 0, 'prop');
+  PROPS.push({ type, x, z, rot, color });
+}
+// building A
+prop('couch', -25.3, -18, 90); prop('table', -22.3, -18); prop('shelf', -16, -22.45);
+// building B
+prop('couch', 24.85, 19, 270); prop('table', 22.3, 19); prop('shelf', 15.3, 22.7);
+// NE hut
+prop('couch', 25.1, -22.5, 270); prop('barrel', 19.2, -24.8); prop('barrel', 20.1, -24.9);
+// SW hut
+prop('couch', -27.2, 23.5, 90); prop('table', -23.5, 24.6);
+// outdoors
+prop('barrel', 12, -12); prop('barrel', 12.9, -11.5); prop('barrel', 11.4, -11.1);
+prop('sandbag', -18, 8); prop('sandbag', 30, -14, 90); prop('sandbag', 4, 17); prop('sandbag', -5, -27);
+prop('car', 14, -27, 0, 0); prop('car', -26, 31, 90, 1);
+[[16, 28], [-16, -30], [-16, 28], [16, -30], [30, 28], [-30, -28]].forEach(([x, z]) => prop('lamp', x, z));
+
+// Health packs: heal +50, respawn 25s (server-authoritative)
+export const HEALTH_PACKS = [[0, -20], [0, 20], [28, 0], [-28, -12], [-20, -20.5], [17, 15]];
+
 export const SPAWNS = [
   [-36, -36], [0, -37], [36, -36], [37, 0], [36, 36], [0, 37], [-36, 36], [-37, 0],
   [-12, -6], [12, 6], [-10, 16], [10, -18],

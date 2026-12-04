@@ -106,7 +106,7 @@ export class UI {
     const div = document.createElement('div');
     div.className = 'feed' + (k.k === meId ? ' me' : k.v === meId ? ' dead' : '');
     const a = document.createElement('span'); a.textContent = k.kn;
-    const w = document.createElement('span'); w.className = 'w'; w.textContent = '[AR]';
+    const w = document.createElement('span'); w.className = 'w'; w.textContent = `[${k.w}]`;
     const v = document.createElement('span'); v.textContent = k.vn;
     div.append(a, w, v);
     if (k.hs) { const h = document.createElement('span'); h.className = 'hs'; h.textContent = '☠ HEADSHOT'; div.appendChild(h); }
@@ -176,5 +176,22 @@ export class UI {
     this.goTimer = setInterval(tick, 200);
   }
   hideGameOver() { clearInterval(this.goTimer); $('gameover').classList.add('hidden'); }
-  showDisconnected() { $('disconnect').classList.remove('hidden'); }
+  showDisconnected(msg = '') { $('disconnectMsg').textContent = msg; $('disconnect').classList.remove('hidden'); }
+  hideDisconnected() { $('disconnect').classList.add('hidden'); }
+  setWeapons(list, cur) {
+    const key = JSON.stringify([list, cur]);
+    if (this.cache.wb === key) return;
+    this.cache.wb = key;
+    const el = $('weapons');
+    el.textContent = '';
+    list.forEach((w, i) => {
+      const d = document.createElement('div');
+      d.className = 'slot' + (w.id === cur ? ' on' : '');
+      const k = document.createElement('i'); k.textContent = String(i + 1);
+      const n = document.createElement('b'); n.textContent = w.tag;
+      const a = document.createElement('span'); a.textContent = String(w.ammo);
+      d.append(k, n, a);
+      el.appendChild(d);
+    });
+  }
 }

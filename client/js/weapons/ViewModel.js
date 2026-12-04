@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { makeGlowTexture } from '../world/Effects.js';
+import { WEAPONS } from '../../shared/weapons.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-// First-person rifle rendered in its own scene/camera so it never clips into walls.
+// First-person weapons rendered in their own scene/camera so they never clip into walls.
 export class ViewModel {
   constructor() {
     this.scene = new THREE.Scene();
@@ -19,50 +20,107 @@ export class ViewModel {
     this.base = new THREE.Vector3(0.16, -0.17, -0.38);
     this.kick = 0; this.draw = 1; this.bobT = 0; this.swayX = 0; this.swayY = 0;
     this.sprintK = 0; this.reloadK = 0; this.flashT = 0;
+    this.kickScale = 1;
+    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture(), color: 0xffc070, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+    this.flash.visible = false;
+    this.models = {};
     this._build();
+    this.setWeapon('ar');
   }
 
   _build() {
     const metal = new THREE.MeshStandardMaterial({ color: 0x23262b, metalness: 0.8, roughness: 0.45 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x15171a, metalness: 0.6, roughness: 0.5 });
     const tan = new THREE.MeshStandardMaterial({ color: 0x7d6b4a, roughness: 0.7, metalness: 0.1 });
+    const wood = new THREE.MeshStandardMaterial({ color: 0x5a3d26, roughness: 0.6 });
     const glove = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9 });
-    const part = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = this.gun) => {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, z);
-      m.rotation.set(rx, ry, rz);
-      parent.add(m);
-      return m;
-    };
     const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-    part(box(0.055, 0.085, 0.4), metal, 0, 0, -0.08);                 // receiver
-    part(box(0.062, 0.062, 0.22), tan, 0, -0.005, -0.38);              // handguard
-    part(new THREE.CylinderGeometry(0.011, 0.011, 0.3, 10), metal, 0, 0.01, -0.62, Math.PI / 2);
-    part(new THREE.CylinderGeometry(0.017, 0.017, 0.05, 10), metal, 0, 0.01, -0.78, Math.PI / 2);
-    part(box(0.045, 0.09, 0.22), tan, 0, -0.01, 0.22);                 // stock
-    this.mag = part(box(0.04, 0.15, 0.06), metal, 0, -0.11, -0.06, 0.2);
-    part(box(0.04, 0.1, 0.05), metal, 0, -0.09, 0.08, -0.3);           // grip
-    part(box(0.04, 0.05, 0.1), metal, 0, 0.075, -0.1);                 // optic
-    part(box(0.012, 0.04, 0.012), metal, 0, 0.05, -0.5);               // front sight
-    part(box(0.055, 0.06, 0.1), glove, 0, -0.085, 0.1);                // right hand
-    part(box(0.07, 0.07, 0.5), glove, 0.07, -0.2, 0.38, -0.35, 0.1);   // right forearm
-    part(box(0.065, 0.06, 0.11), glove, 0, -0.035, -0.4);              // left hand
-    part(box(0.07, 0.07, 0.55), glove, -0.12, -0.16, -0.1, 0, -0.55);  // left forearm
-    this.muzzle = new THREE.Object3D();
-    this.muzzle.position.set(0, 0.01, -0.84);
-    this.gun.add(this.muzzle);
-    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture(), color: 0xffc070, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-    this.flash.scale.setScalar(0.28);
-    this.flash.visible = false;
+    const cyl = (r, l) => new THREE.CylinderGeometry(r, r, l, 10);
+    const part = (g, geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => {
+      const me = new THREE.Mesh(geo, m);
+      me.position.set(x, y, z);
+      me.rotation.set(rx, ry, rz);
+      g.add(me);
+      return me;
+    };
+    const hands = (g, leftZ) => {
+      part(g, box(0.055, 0.06, 0.1), glove, 0, -0.085, 0.1);
+      part(g, box(0.07, 0.07, 0.5), glove, 0.07, -0.2, 0.38, -0.35, 0.1);
+      part(g, box(0.065, 0.06, 0.11), glove, 0, -0.035, leftZ);
+      part(g, box(0.07, 0.07, 0.55), glove, -0.12, -0.16, leftZ + 0.3, 0, -0.55);
+    };
+    const make = (muzzleZ) => {
+      const group = new THREE.Group();
+      const muzzle = new THREE.Object3D();
+      muzzle.position.set(0, 0.01, muzzleZ);
+      group.add(muzzle);
+      return { group, muzzle, mag: null };
+    };
+
+    // --- Assault rifle ---
+    {
+      const m = make(-0.84), g = m.group;
+      part(g, box(0.055, 0.085, 0.4), metal, 0, 0, -0.08);
+      part(g, box(0.062, 0.062, 0.22), tan, 0, -0.005, -0.38);
+      part(g, cyl(0.011, 0.3), metal, 0, 0.01, -0.62, Math.PI / 2);
+      part(g, cyl(0.017, 0.05), metal, 0, 0.01, -0.78, Math.PI / 2);
+      part(g, box(0.045, 0.09, 0.22), tan, 0, -0.01, 0.22);
+      m.mag = part(g, box(0.04, 0.15, 0.06), metal, 0, -0.11, -0.06, 0.2);
+      part(g, box(0.04, 0.1, 0.05), metal, 0, -0.09, 0.08, -0.3);
+      part(g, box(0.04, 0.05, 0.1), metal, 0, 0.075, -0.1);
+      part(g, box(0.012, 0.04, 0.012), metal, 0, 0.05, -0.5);
+      hands(g, -0.4);
+      this.models.ar = m;
+    }
+    // --- SMG ---
+    {
+      const m = make(-0.62), g = m.group;
+      part(g, box(0.05, 0.08, 0.32), metal, 0, 0, -0.02);
+      part(g, box(0.052, 0.05, 0.14), dark, 0, -0.005, -0.24);
+      part(g, cyl(0.02, 0.22), dark, 0, 0.005, -0.46, Math.PI / 2);
+      m.mag = part(g, box(0.034, 0.2, 0.05), metal, 0, -0.14, -0.02, 0.05);
+      part(g, box(0.04, 0.09, 0.05), metal, 0, -0.085, 0.1, -0.25);
+      part(g, box(0.03, 0.09, 0.03), metal, 0, -0.08, -0.2);
+      part(g, box(0.03, 0.05, 0.12), dark, 0, 0, 0.24);
+      part(g, box(0.035, 0.04, 0.08), dark, 0, 0.06, -0.06);
+      hands(g, -0.22);
+      this.models.smg = m;
+    }
+    // --- Shotgun ---
+    {
+      const m = make(-0.9), g = m.group;
+      part(g, box(0.06, 0.09, 0.3), metal, 0, 0, 0);
+      part(g, cyl(0.014, 0.75), metal, -0.016, 0.02, -0.52, Math.PI / 2);
+      part(g, cyl(0.014, 0.75), metal, 0.016, 0.02, -0.52, Math.PI / 2);
+      part(g, cyl(0.012, 0.6), dark, 0, -0.02, -0.46, Math.PI / 2);
+      m.mag = part(g, box(0.075, 0.06, 0.2), wood, 0, -0.04, -0.4);
+      part(g, box(0.05, 0.1, 0.3), wood, 0, -0.02, 0.26, 0.1);
+      part(g, box(0.04, 0.1, 0.05), wood, 0, -0.085, 0.1, -0.3);
+      part(g, box(0.012, 0.03, 0.012), metal, 0, 0.045, -0.88);
+      hands(g, -0.4);
+      this.models.sg = m;
+    }
+    for (const m of Object.values(this.models)) { m.group.visible = false; this.gun.add(m.group); }
+  }
+
+  setWeapon(id) {
+    for (const [k, m] of Object.entries(this.models)) m.group.visible = k === id;
+    this.cur = this.models[id];
+    this.muzzle = this.cur.muzzle;
     this.muzzle.add(this.flash);
+    this.flash.visible = false;
+    this.kickScale = WEAPONS[id].vmKick;
+    this.draw = 0;
   }
 
   resize(aspect) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
   drawIn() { this.draw = 0; this.kick = 0; }
   shoot() {
-    this.kick = Math.min(this.kick + 1, 2.2);
+    this.kick = Math.min(this.kick + this.kickScale, 2.4 * this.kickScale);
     this.flashT = 0.05;
     this.flash.material.rotation = Math.random() * Math.PI;
-    this.flash.scale.setScalar(0.2 + Math.random() * 0.14);
+    this.flash.scale.setScalar((0.2 + Math.random() * 0.14) * (this.kickScale > 1.5 ? 1.8 : 1));
+    this.flash.visible = true;
   }
   muzzleToWorld(cam, out) {
     this.rig.updateMatrixWorld(true);
@@ -73,7 +131,7 @@ export class ViewModel {
   update(dt, p) {
     const k = (r) => Math.min(1, dt * r);
     this.kick += (0 - this.kick) * k(14);
-    this.draw += (1 - this.draw) * k(5);
+    this.draw += (1 - this.draw) * k(7);
     const moving = p.speed > 0.5 && p.onGround;
     const amt = moving ? Math.min(1, p.speed / 5) : 0;
     this.bobT += dt * (p.sprint ? 13 : 9) * amt;
@@ -91,12 +149,12 @@ export class ViewModel {
       this.base.z + this.kick * 0.05
     );
     this.gun.rotation.set(
-      this.kick * 0.06 - this.sprintK * 0.25 - this.reloadK * 0.5,
+      this.kick * 0.05 - this.sprintK * 0.25 - this.reloadK * 0.5,
       this.sprintK * 0.5,
       this.reloadK * 0.4
     );
-    this.mag.position.y = -0.11 - this.reloadK * 0.1;
+    if (this.cur.mag) this.cur.mag.position.y = (this.cur.mag.userData.y0 ??= this.cur.mag.position.y) - this.reloadK * 0.1;
 
-    if (this.flashT > 0) { this.flashT -= dt; this.flash.visible = this.flashT > 0; }
+    if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.flash.visible = false; }
   }
 }

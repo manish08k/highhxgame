@@ -23,7 +23,7 @@ export function positionAt(player, t) {
 export function hitscan(o, d, shooter, players, time, range) {
   const best = { t: rayWorld(o[0], o[1], o[2], d[0], d[1], d[2], range), player: null, head: false };
   for (const p of players.values()) {
-    if (p === shooter || !p.alive) continue;
+    if (p === shooter || !p.alive || p.away) continue;
     const pos = positionAt(p, time);
     const bt = rayAABB(o[0], o[1], o[2], d[0], d[1], d[2], {
       minX: pos.x - HIT.bodyHalf, maxX: pos.x + HIT.bodyHalf,

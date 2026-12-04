@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createState } from '../../client/shared/movement.js';
 import { PLAYER } from '../../client/shared/constants.js';
 import { WEAPONS, DEFAULT_WEAPON } from '../../client/shared/weapons.js';
@@ -21,9 +22,14 @@ export class Player {
     this.history = [];       // position history for lag compensation
     this.respawnAt = 0;
     this.protectedUntil = 0;
+    this.mags = Object.fromEntries(Object.values(WEAPONS).map((w) => [w.id, w.mag]));
     this.ammo = this.weapon.mag;
     this.reloadingUntil = 0;
     this.nextFireAt = 0;
+    this.lastDamageAt = 0;
+    this.token = randomUUID();
+    this.away = false;       // disconnected, waiting for resume
+    this.awayTimer = null;
   }
   pub() {
     return { id: this.id, name: this.name, color: this.color, k: this.kills, d: this.deaths };

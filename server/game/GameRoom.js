@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { TICK_RATE, DT, SNAPSHOT_RATE, MATCH, PLAYER, MAX_NAME } from '../../client/shared/constants.js';
+import { TICK_RATE, DT, SNAPSHOT_RATE, MATCH, PLAYER, MAX_NAME, PACK, REGEN } from '../../client/shared/constants.js';
 import { stepPlayer, createState } from '../../client/shared/movement.js';
+import { WEAPONS, WEAPON_ORDER } from '../../client/shared/weapons.js';
+import { HEALTH_PACKS } from '../../client/shared/map.js';
 import { Player } from './Player.js';
 import { SpawnManager } from './SpawnManager.js';
 import { hitscan } from './hitscan.js';
 import { clamp, num, r2, r3 } from '../util.js';
 
-// Single authoritative deathmatch room. All damage, health, kills, deaths, ammo and
-// respawns are decided here; clients only send inputs and "fire" requests.
+// One authoritative deathmatch room. All damage, health, kills, deaths, ammo, pickups and
+// respawns are decided here; clients only send inputs and "fire"/"switch"/"reload" requests.
 export class GameRoom {
   constructor(io, code) {
     this.io = io;
@@ -23,6 +25,7 @@ export class GameRoom {
     this.lastTick = Date.now();
     this.colorCounter = 0;
     this.timer = null;
+    this.packs = HEALTH_PACKS.map(() => ({ active: true, at: 0 }));
   }
 
   // ---- loop ----
@@ -30,7 +33,10 @@ export class GameRoom {
     this.lastTick = Date.now();
     this.timer = setInterval(() => this.loop(), 4);
   }
-  stop() { clearInterval(this.timer); }
+  stop() {
+    clearInterval(this.timer);
+    for (const p of this.players.values()) clearTimeout(p.awayTimer);
+  }
   loop() {
     const now = Date.now();
     this.acc += now - this.lastTick;
@@ -45,7 +51,10 @@ export class GameRoom {
     if (this.state === 'playing' && now >= this.matchEndsAt) this.endMatch(now);
     else if (this.state === 'over' && now >= this.restartAt) this.startMatch(now);
 
+    for (const pk of this.packs) if (!pk.active && now >= pk.at) pk.active = true;
+
     for (const p of this.players.values()) {
+      if (p.away) { p.queue.length = 0; continue; }
       if (p.reloadingUntil && now >= p.reloadingUntil) {
         p.ammo = p.weapon.mag;
         p.reloadingUntil = 0;
@@ -61,6 +70,25 @@ export class GameRoom {
             p.seq = inp.seq;
             p.bank -= 1;
             n++;
+          }
+          // health regeneration after a few seconds without damage
+          if (p.hp < PLAYER.maxHealth && now - p.lastDamageAt > REGEN.delayMs) {
+            p.hp = Math.min(PLAYER.maxHealth, p.hp + REGEN.perSec * DT);
+          }
+          // health pack pickup
+          if (p.hp < PLAYER.maxHealth) {
+            for (let i = 0; i < HEALTH_PACKS.length; i++) {
+              const pk = this.packs[i];
+              if (!pk.active) continue;
+              const [px, pz] = HEALTH_PACKS[i];
+              if (Math.abs(p.state.x - px) < PACK.radius && Math.abs(p.state.z - pz) < PACK.radius && p.state.y < 1.3) {
+                p.hp = Math.min(PLAYER.maxHealth, p.hp + PACK.heal);
+                pk.active = false;
+                pk.at = now + PACK.respawnMs;
+                this.toPlayer(p, 'healed', { hp: Math.ceil(p.hp), i });
+                break;
+              }
+            }
           }
         } else p.queue.length = 0;
         p.history.push({ t: now, x: p.state.x, y: p.state.y, z: p.state.z });
@@ -91,6 +119,7 @@ export class GameRoom {
     if (this.players.size === 0) {
       this.state = 'playing';
       this.matchEndsAt = now + MATCH.timeLimitMs;
+      this.packs.forEach((pk) => { pk.active = true; });
     }
     const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), this.colorCounter++ % 8);
     this.players.set(p.id, p);
@@ -99,10 +128,35 @@ export class GameRoom {
   }
 
   removePlayer(p) {
+    clearTimeout(p.awayTimer);
     if (!this.players.delete(p.id)) return;
     this.io.to(this.channel).emit('playerLeft', { id: p.id, name: p.name });
     this.broadcastScores();
     this.broadcastLobby();
+  }
+
+  // Socket dropped: keep the player (invulnerable, frozen) so the client can resume.
+  markAway(p) {
+    if (!this.players.has(p.id)) return;
+    p.away = true;
+    p.socketId = null;
+    p.queue.length = 0;
+    p.protectedUntil = Number.MAX_SAFE_INTEGER;
+    clearTimeout(p.awayTimer);
+    p.awayTimer = setTimeout(() => this.removePlayer(p), MATCH.awayMs);
+  }
+  resume(p, socketId, now) {
+    clearTimeout(p.awayTimer);
+    p.away = false;
+    p.socketId = socketId;
+    p.protectedUntil = now + MATCH.protectMs;
+    p.queue.length = 0;
+    p.bank = 5;
+    p.lastQueuedSeq = 0;
+  }
+  hasAway() {
+    for (const p of this.players.values()) if (p.away) return true;
+    return false;
   }
 
   respawn(p, now, silent = false) {
@@ -110,25 +164,29 @@ export class GameRoom {
     p.state = createState(sp.x, sp.y, sp.z, sp.yaw, 0);
     p.hp = PLAYER.maxHealth;
     p.alive = true;
-    p.ammo = p.weapon.mag;
+    for (const w of Object.values(WEAPONS)) p.mags[w.id] = w.mag;
+    p.ammo = p.mags[p.weapon.id];
     p.reloadingUntil = 0;
     p.respawnAt = 0;
+    p.lastDamageAt = 0;
     p.protectedUntil = now + MATCH.protectMs;
     p.queue.length = 0;
     p.bank = 5;
     p.history.length = 0;
     if (!silent) {
-      this.toPlayer(p, 'respawn', { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, hp: p.hp, ammo: p.ammo });
+      this.toPlayer(p, 'respawn', { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, hp: p.hp, ammo: p.ammo, mags: p.mags, weapon: p.weapon.id });
     }
     return sp;
   }
 
-  toPlayer(p, evt, data) { this.io.to(p.socketId).emit(evt, data); }
+  toPlayer(p, evt, data) {
+    if (p.socketId) this.io.to(p.socketId).emit(evt, data);
+  }
 
   // ---- combat ----
   handleShoot(p, data) {
     const now = Date.now();
-    if (this.state !== 'playing' || !p.alive || now < p.reloadingUntil) return;
+    if (this.state !== 'playing' || !p.alive || p.away || now < p.reloadingUntil) return;
     const w = p.weapon;
     if (p.ammo <= 0) { this.startReload(p, now); return; }
     if (now < p.nextFireAt - 20) return;
@@ -138,29 +196,52 @@ export class GameRoom {
     const st = p.state;
     const speed = Math.hypot(st.vx, st.vz);
     const spread = ((w.spreadBase + (speed > 0.5 ? w.spreadMove : 0) + (st.onGround ? 0 : w.spreadAir)) * Math.PI) / 180;
-    let yaw = num(data.yaw, st.yaw);
-    let pitch = clamp(num(data.pitch, st.pitch), -1.55, 1.55);
-    yaw += (Math.random() - 0.5) * spread;
-    pitch += (Math.random() - 0.5) * spread;
-    const cp = Math.cos(pitch);
-    const d = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
+    const baseYaw = num(data.yaw, st.yaw);
+    const basePitch = clamp(num(data.pitch, st.pitch), -1.55, 1.55);
     const o = [st.x, st.y + PLAYER.eye, st.z];
     const T = clamp(num(data.t, now - 100), now - 350, now);
 
-    const hit = hitscan(o, d, p, this.players, T, w.range);
-    const end = [r2(o[0] + d[0] * hit.t), r2(o[1] + d[1] * hit.t), r2(o[2] + d[2] * hit.t)];
-    const kind = hit.player ? 1 : hit.t < w.range - 0.01 ? 2 : 0;
-    this.io.to(this.channel).except(p.socketId).emit('shot', { id: p.id, e: end, h: kind });
+    const ends = [];
+    const kinds = [];
+    const hits = new Map();
+    for (let i = 0; i < w.pellets; i++) {
+      const yaw = baseYaw + (Math.random() - 0.5) * spread;
+      const pitch = clamp(basePitch + (Math.random() - 0.5) * spread, -1.55, 1.55);
+      const cp = Math.cos(pitch);
+      const d = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
+      const hit = hitscan(o, d, p, this.players, T, w.range);
+      ends.push([r2(o[0] + d[0] * hit.t), r2(o[1] + d[1] * hit.t), r2(o[2] + d[2] * hit.t)]);
+      if (hit.player) {
+        kinds.push(1);
+        const e = hits.get(hit.player) || { dmg: 0, head: false };
+        e.dmg += w.damage * (hit.head ? w.headMult : 1);
+        e.head = e.head || hit.head;
+        hits.set(hit.player, e);
+      } else kinds.push(hit.t < w.range - 0.01 ? 2 : 0);
+    }
+    this.io.to(this.channel).except(p.socketId).emit('shot', { id: p.id, w: w.id, es: ends, ks: kinds });
 
-    if (hit.player && now >= hit.player.protectedUntil) {
-      this.damage(p, hit.player, Math.round(w.damage * (hit.head ? w.headMult : 1)), hit.head, now);
+    for (const [vic, info] of hits) {
+      if (now >= vic.protectedUntil && vic.alive) this.damage(p, vic, Math.round(info.dmg), info.head, now);
     }
     this.sendAmmo(p, now);
     if (p.ammo === 0) this.startReload(p, now);
   }
 
+  handleSwitch(p, id) {
+    const w = WEAPONS[id];
+    const now = Date.now();
+    if (!w || this.state !== 'playing' || !p.alive || p.away || w === p.weapon) return;
+    p.mags[p.weapon.id] = p.ammo;
+    p.weapon = w;
+    p.ammo = p.mags[w.id];
+    p.reloadingUntil = 0;
+    p.nextFireAt = now + w.switchMs;
+    this.sendAmmo(p, now);
+  }
+
   handleReload(p) {
-    if (this.state === 'playing') this.startReload(p, Date.now());
+    if (this.state === 'playing' && !p.away) this.startReload(p, Date.now());
   }
 
   startReload(p, now) {
@@ -170,13 +251,14 @@ export class GameRoom {
   }
 
   sendAmmo(p, now) {
-    this.toPlayer(p, 'ammo', { a: p.ammo, r: Math.max(0, p.reloadingUntil - now) });
+    this.toPlayer(p, 'ammo', { w: p.weapon.id, a: p.ammo, r: Math.max(0, p.reloadingUntil - now) });
   }
 
   damage(att, vic, dmg, head, now) {
     vic.hp = Math.max(0, vic.hp - dmg);
+    vic.lastDamageAt = now;
     this.toPlayer(att, 'hit', { d: dmg, h: head ? 1 : 0, k: vic.hp <= 0 ? 1 : 0 });
-    this.toPlayer(vic, 'damaged', { hp: vic.hp, f: [r2(att.state.x), r2(att.state.z)] });
+    this.toPlayer(vic, 'damaged', { hp: Math.ceil(vic.hp), f: [r2(att.state.x), r2(att.state.z)] });
     if (vic.hp <= 0) this.kill(att, vic, head, now);
   }
 
@@ -189,7 +271,7 @@ export class GameRoom {
     vic.reloadingUntil = 0;
     if (att !== vic) att.kills++;
     this.io.to(this.channel).emit('kill', {
-      k: att.id, kn: att.name, v: vic.id, vn: vic.name, w: att.weapon.name, hs: head ? 1 : 0,
+      k: att.id, kn: att.name, v: vic.id, vn: vic.name, w: att.weapon.tag, hs: head ? 1 : 0,
     });
     this.toPlayer(vic, 'died', { by: att.id, bn: att.name, ms: MATCH.respawnMs });
     this.broadcastScores();
@@ -218,6 +300,7 @@ export class GameRoom {
   startMatch(now) {
     this.state = 'playing';
     this.matchEndsAt = now + MATCH.timeLimitMs;
+    this.packs.forEach((pk) => { pk.active = true; });
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; }
     for (const p of this.players.values()) this.respawn(p, now);
     this.io.to(this.channel).emit('match', { s: 'playing', tl: MATCH.timeLimitMs });
@@ -250,13 +333,17 @@ export class GameRoom {
         x: r3(s.x), y: r3(s.y), z: r3(s.z),
         vx: r2(s.vx), vy: r2(s.vy), vz: r2(s.vz),
         yaw: r3(s.yaw), pitch: r3(s.pitch),
-        hp: p.hp, a: p.alive ? 1 : 0, g: s.onGround ? 1 : 0,
+        hp: Math.ceil(p.hp), a: p.alive ? 1 : 0, g: s.onGround ? 1 : 0,
         sq: p.seq, pr: now < p.protectedUntil ? 1 : 0,
+        w: WEAPON_ORDER.indexOf(p.weapon.id),
       });
     }
+    let pk = 0;
+    this.packs.forEach((x, i) => { if (x.active) pk |= 1 << i; });
     this.io.to(this.channel).volatile.emit('snap', {
       t: now,
       m: { s: this.state, tl: Math.max(0, this.matchEndsAt - now) },
+      pk,
       p: arr,
     });
   }

@@ -15,8 +15,8 @@ export function createServer() {
   const server = http.createServer(app);
   const io = new Server(server, {
     cors: { origin: ALLOWED_ORIGINS, methods: ['GET', 'POST'] },
-    pingInterval: 10000,
-    pingTimeout: 20000,
+    pingInterval: 20000,
+    pingTimeout: 60000,
     maxHttpBufferSize: 1e5,
   });
 

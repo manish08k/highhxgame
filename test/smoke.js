@@ -15,7 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function client() {
   const s = io(url, { transports: ['websocket'] });
   const log = { events: [], snaps: [] };
-  for (const e of ['online', 'lobby', 'playerJoined', 'playerLeft', 'hit', 'damaged', 'died', 'respawn', 'kill', 'match', 'ammo', 'shot']) {
+  for (const e of ['online', 'lobby', 'playerJoined', 'playerLeft', 'hit', 'damaged', 'died', 'respawn', 'kill', 'match', 'ammo', 'shot', 'healed']) {
     s.on(e, (d) => log.events.push([e, d]));
   }
   s.on('snap', (d) => log.snaps.push(d));
@@ -156,11 +156,64 @@ await waitFor(() => A.has('match', (m) => m.s === 'playing'), 1000, 'restart');
 assert.equal(pa.kills, 0);
 ok('match auto-restart resets scores');
 
-// disconnect handling
-B.close();
+// leaving a room removes the player + notifies others
+B.emit('leaveRoom');
 await waitFor(() => A.has('playerLeft', (p) => p.id === rb.id), 2000, 'playerLeft');
 assert.equal(room.players.size, 1);
-ok('disconnect removes player + notifies others');
+ok('leaving removes player + notifies others');
+
+// ---- weapons: switch, per-weapon ammo, shotgun pellets ----
+{
+  const pa2 = room.players.get(ra.id);
+  const D = client();
+  await waitFor(() => D.connected, 3000, 'D connect');
+  await ack(D, 'joinRoom', { code: created.code });
+  const rd = await join(D, 'Dummy');
+  const pd = room.players.get(rd.id);
+  pa2.state = createState(-20, 0, 5, 0, 0); pd.state = createState(-20, 0, -5, 0, 0);
+  pa2.protectedUntil = pd.protectedUntil = 0; pa2.alive = true; pd.hp = 100; pd.alive = true;
+  await sleep(150);
+  A.emit('switch', { w: 'sg' });
+  await waitFor(() => pa2.weapon.id === 'sg', 1000, 'switch');
+  assert.equal(pa2.ammo, 6);
+  A.emit('switch', { w: 'nope' }); await sleep(50);
+  assert.equal(pa2.weapon.id, 'sg');
+  pa2.nextFireAt = 0;
+  A.emit('shoot', { t: Date.now(), yaw: 0, pitch: Math.atan2(0.9 - 1.65, 10) });
+  await waitFor(() => pd.hp < 100, 1500, 'shotgun damage');
+  assert.ok(pd.hp <= 60, 'shotgun at 10m should do big damage, hp=' + pd.hp);
+  assert.equal(pa2.ammo, 5);
+  A.emit('switch', { w: 'ar' });
+  await waitFor(() => pa2.weapon.id === 'ar' && pa2.ammo === 30, 1000, 'switch back keeps ammo');
+  ok('3 weapons: switch is server-side, per-weapon ammo, shotgun pellets damage');
+
+  // ---- health regen + health pack ----
+  pd.hp = 40; pd.lastDamageAt = Date.now() - 6000;
+  await sleep(500);
+  assert.ok(pd.hp > 40 && pd.hp < 60, 'regen after 5s, hp=' + pd.hp);
+  ok('health regenerates after 5s without damage');
+  pd.hp = 30; pd.lastDamageAt = Date.now();
+  pd.state = createState(0, 0, -20, 0, 0); // health pack location
+  await waitFor(() => D.has('healed'), 1500, 'healed');
+  assert.ok(pd.hp >= 79);
+  ok('health pack heals +50 and is consumed');
+
+  // ---- disconnect -> away -> resume ----
+  D.close();
+  await waitFor(() => pd.away === true, 2000, 'away');
+  assert.ok(room.players.has(rd.id));
+  const D2 = client();
+  await waitFor(() => D2.connected, 3000, 'D2 connect');
+  const bad = await ack(D2, 'resume', { code: created.code, id: rd.id, token: 'wrong' });
+  assert.equal(bad.ok, false);
+  const res = await ack(D2, 'resume', { code: created.code, id: rd.id, token: rd.token });
+  assert.equal(res.ok, true);
+  assert.equal(res.id, rd.id);
+  assert.equal(pd.away, false);
+  ok('dropped player is kept 60s and resumes with token (wrong token rejected)');
+  D2.close();
+  pd.away = true; clearTimeout(pd.awayTimer); room.removePlayer(pd);
+}
 
 // spam / invalid payloads don't crash
 A.emit('inputs', 'garbage'); A.emit('shoot', null); A.emit('inputs', [{ seq: 'x' }]); A.emit('join'); 

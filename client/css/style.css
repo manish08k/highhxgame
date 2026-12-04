@@ -98,3 +98,10 @@ tr.me td{color:var(--accent);background:rgba(232,185,35,.07)}
 .roomcode small{color:var(--dim);font-size:11px}
 .roomcode b{font-size:44px;letter-spacing:.35em;color:var(--accent);line-height:1;padding-left:.35em}
 .roomcode .btn{padding:8px 14px;font-size:14px}
+
+#weapons{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px}
+#weapons .slot{display:flex;flex-direction:column;align-items:center;min-width:70px;padding:6px 10px;background:rgba(10,13,17,.55);border-bottom:3px solid transparent;color:var(--dim);transition:all .15s}
+#weapons .slot i{font-style:normal;font-size:11px}
+#weapons .slot b{font-size:20px;line-height:1}
+#weapons .slot span{font-size:13px}
+#weapons .slot.on{color:var(--text);border-color:var(--accent);background:rgba(10,13,17,.8);transform:translateY(-4px)}

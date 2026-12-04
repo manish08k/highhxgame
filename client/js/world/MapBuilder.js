@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { COLLIDERS, ARENA_HALF } from '../../shared/map.js';
+import { COLLIDERS, ARENA_HALF, PROPS, HEALTH_PACKS } from '../../shared/map.js';
+import { buildProp, buildHealthPack } from './Props.js';
 
 function canvasTex(size, draw) {
   const c = document.createElement('canvas');
@@ -139,6 +140,7 @@ export function buildWorld(scene) {
 
   // Colliders -> meshes
   COLLIDERS.forEach((b, i) => {
+    if (b.type === 'prop') return; // drawn by Props.js
     const w = b.maxX - b.minX, h = b.maxY - b.minY, d = b.maxZ - b.minZ;
     const geo = new THREE.BoxGeometry(w, h, d);
     scaleUV(geo, w, h, d, 3);
@@ -150,5 +152,8 @@ export function buildWorld(scene) {
     scene.add(m);
   });
 
-  return { sky, sun };
+  PROPS.forEach((pr) => buildProp(scene, pr));
+  const packs = HEALTH_PACKS.map(([x, z]) => buildHealthPack(scene, x, z));
+
+  return { sky, sun, packs };
 }

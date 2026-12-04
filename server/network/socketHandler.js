@@ -35,6 +35,29 @@ function makeLimiter(max) {
   };
 }
 
+function joinAck(room, p) {
+  const now = Date.now();
+  p.mags[p.weapon.id] = p.ammo;
+  return {
+    ok: true,
+    code: room.code,
+    id: p.id,
+    token: p.token,
+    name: p.name,
+    color: p.color,
+    alive: p.alive,
+    spawn: { x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
+    hp: Math.ceil(p.hp),
+    ammo: p.ammo,
+    mags: p.mags,
+    weapon: p.weapon.id,
+    protectMs: Math.max(0, p.protectedUntil - now),
+    players: [...room.players.values()].filter((o) => o !== p).map((o) => o.pub()),
+    scores: room.scoreboard(),
+    match: { s: room.state, tl: Math.max(0, room.matchEndsAt - now) },
+  };
+}
+
 export function registerSocketHandlers(io, manager) {
   const pushOnline = () => io.emit('online', io.engine.clientsCount);
 
@@ -42,6 +65,7 @@ export function registerSocketHandlers(io, manager) {
     const okInputs = makeLimiter(150);
     const okShoot = makeLimiter(30);
     const okRoom = makeLimiter(5);
+    const okSwitch = makeLimiter(10);
     pushOnline();
 
     const leave = () => {
@@ -86,21 +110,7 @@ export function registerSocketHandlers(io, manager) {
 
       const p = room.addPlayer(socket.id, sanitizeName(data && data.name));
       socket.data.player = p;
-      const now = Date.now();
-      ack({
-        ok: true,
-        code: room.code,
-        id: p.id,
-        name: p.name,
-        color: p.color,
-        spawn: { x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
-        hp: p.hp,
-        ammo: p.ammo,
-        protectMs: Math.max(0, p.protectedUntil - now),
-        players: [...room.players.values()].filter((o) => o !== p).map((o) => o.pub()),
-        scores: room.scoreboard(),
-        match: { s: room.state, tl: Math.max(0, room.matchEndsAt - now) },
-      });
+      ack(joinAck(room, p));
       socket.to(room.channel).emit('playerJoined', p.pub());
       room.broadcastScores();
       room.broadcastLobby();
@@ -121,6 +131,24 @@ export function registerSocketHandlers(io, manager) {
       if (p && okShoot()) socket.data.room.handleShoot(p, data && typeof data === 'object' ? data : {});
     });
 
+    socket.on('switch', (data) => {
+      const p = socket.data.player;
+      if (p && okSwitch() && data && typeof data.w === 'string') socket.data.room.handleSwitch(p, data.w);
+    });
+
+    socket.on('resume', (data, ack) => {
+      if (typeof ack !== 'function' || !okRoom()) return;
+      const room = manager.get(data && data.code);
+      const p = room && room.players.get(String(data.id));
+      if (!p || !p.away || p.token !== data.token) return ack({ ok: false, error: 'Session expired' });
+      room.resume(p, socket.id, Date.now());
+      socket.data.room = room;
+      socket.data.player = p;
+      socket.join(room.channel);
+      ack(joinAck(room, p));
+      pushOnline();
+    });
+
     socket.on('reload', () => {
       const p = socket.data.player;
       if (p) socket.data.room.handleReload(p);
@@ -129,8 +157,15 @@ export function registerSocketHandlers(io, manager) {
     socket.on('latency', (cb) => { if (typeof cb === 'function') cb(Date.now()); });
 
     socket.on('disconnect', () => {
-      leave();
+      const room = socket.data.room;
+      const p = socket.data.player;
+      if (room && p && p.socketId === socket.id) {
+        room.markAway(p); // keep the player so the client can resume within a minute
+        socket.data.player = null;
+        socket.data.room = null;
+      } else leave();
       setTimeout(pushOnline, 50);
+      setTimeout(() => manager.sweep(), 100);
     });
   });
 }

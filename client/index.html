@@ -72,6 +72,7 @@
   <div id="notice"></div>
   <div id="protect">SPAWN PROTECTION</div>
   <div class="health"><div class="bar"><div id="hpFill"></div></div><span><b id="hpText">100</b> HP</span></div>
+  <div id="weapons"></div>
   <div class="ammo"><b id="ammoCur">30</b><span>/ <i id="ammoMag">30</i></span><em id="reloadText">RELOADING</em></div>
   <div id="netinfo"></div>
 </div>
@@ -108,7 +109,9 @@
 
 <section id="disconnect" class="overlay hidden">
   <div class="card"><div class="logo small">CONNECTION LOST</div>
-    <button class="btn primary" onclick="location.reload()">RECONNECT</button></div>
+    <div id="disconnectMsg" class="help"></div>
+    <div class="help">Trying to reconnect automatically…</div>
+    <button class="btn primary" onclick="location.reload()">RELOAD PAGE</button></div>
 </section>
 
 <script type="module" src="js/main.js"></script>

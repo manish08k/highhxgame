@@ -34,7 +34,7 @@ export class RoomManager {
   }
   sweep() {
     for (const [code, room] of this.rooms) {
-      if (!this.sockets(room)) { room.stop(); this.rooms.delete(code); }
+      if (!this.sockets(room) && !room.hasAway()) { room.stop(); this.rooms.delete(code); }
     }
   }
   stats() {

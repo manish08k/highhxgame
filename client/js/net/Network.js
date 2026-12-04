@@ -28,6 +28,8 @@ export class Network {
       else this.socket.timeout(8000).emit(evt, data, cb);
     });
   }
+  resume(code, id, token) { return this._ack('resume', { code, id, token }); }
+  switchWeapon(w) { this.socket.emit('switch', { w }); }
   createRoom() { return this._ack('createRoom'); }
   joinRoom(code) { return this._ack('joinRoom', { code }); }
   leaveRoom() { this.socket.emit('leaveRoom'); }
