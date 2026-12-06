@@ -33,9 +33,10 @@ export class Network {
   createRoom(mode) { return this._ack('createRoom', { mode }); }
   joinRoom(code) { return this._ack('joinRoom', { code }); }
   leaveRoom() { this.socket.emit('leaveRoom'); }
-  join(name, team = 'auto') {
+  chat(data) { this.socket.emit('chat', data); }
+  join(name, team = 'auto', token = null) {
     return new Promise((resolve, reject) => {
-      this.socket.timeout(6000).emit('join', { name, team: team === 'auto' ? null : Number(team) }, (err, res) => {
+      this.socket.timeout(6000).emit('join', { name, team: team === 'auto' ? null : Number(team), token }, (err, res) => {
         if (err) return reject(new Error('Server timeout'));
         if (!res || !res.ok) return reject(new Error((res && res.error) || 'Join failed'));
         this.joined = true;

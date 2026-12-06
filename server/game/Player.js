@@ -9,6 +9,7 @@ export class Player {
     this.socketId = socketId;
     this.name = name;
     this.color = color;
+    this.userLower = null; // set when signed in (stats are saved)
     this.team = -1; // -1 = free-for-all, 0 = red, 1 = blue
     this.weapon = WEAPONS[DEFAULT_WEAPON];
     this.state = createState();

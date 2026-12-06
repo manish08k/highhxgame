@@ -1,14 +1,13 @@
-import { PLAYER, DT } from './constants.js';
+import { PLAYER, DT, STANCE, SLIDE, PRONE_EYE_FWD } from './constants.js';
 import { COLLIDERS, ARENA_HALF } from './map.js';
 
 // Deterministic movement step shared by the client (prediction) and the server (authority).
+// Stances: 0 stand, 1 crouch, 2 prone. Sprint + crouch starts a slide.
 const R = PLAYER.radius;
-const H = PLAYER.height;
-const CH = PLAYER.crouchHeight;
 const EPS = 1e-4;
 
 export function createState(x = 0, y = 0, z = 0, yaw = 0, pitch = 0) {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: true, crouch: false, yaw, pitch };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: true, stance: 0, slide: 0, slideCd: 0, sx: 0, sz: 0, yaw, pitch };
 }
 export const cloneState = (s) => ({ ...s });
 
@@ -22,14 +21,18 @@ function blocked(s, h) {
   return false;
 }
 
+// Eye position (prone eyes sit slightly ahead of the feet)
+export function eyeOf(s, out = { x: 0, y: 0, z: 0 }) {
+  const st = STANCE[s.stance | 0];
+  out.y = s.y + st.eye;
+  if (s.stance === 2) { out.x = s.x - Math.sin(s.yaw) * PRONE_EYE_FWD; out.z = s.z - Math.cos(s.yaw) * PRONE_EYE_FWD; }
+  else { out.x = s.x; out.z = s.z; }
+  return out;
+}
+
 export function stepPlayer(s, inp, dt = DT) {
   s.yaw = inp.yaw;
   s.pitch = inp.pitch;
-  // crouch (hold). Standing up is refused while there is no headroom.
-  if (inp.c) s.crouch = true;
-  else if (s.crouch && !blocked(s, H)) s.crouch = false;
-  const h = s.crouch ? CH : H;
-
   const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
   const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
   const mf = (inp.f ? 1 : 0) - (inp.b ? 1 : 0);
@@ -38,12 +41,35 @@ export function stepPlayer(s, inp, dt = DT) {
   let wz = fz * mf + rz * mr;
   const len = Math.hypot(wx, wz);
   if (len > 0) { wx /= len; wz /= len; }
-  const speed = s.crouch ? PLAYER.crouchSpeed : inp.s && mf > 0 ? PLAYER.sprint : PLAYER.walk;
-  const tx = wx * speed, tz = wz * speed;
-  if (s.onGround) { s.vx = tx; s.vz = tz; }
-  else { const k = Math.min(1, 3 * dt); s.vx += (tx - s.vx) * k; s.vz += (tz - s.vz) * k; }
 
-  if (inp.j && s.onGround && !s.crouch) { s.vy = PLAYER.jump; s.onGround = false; }
+  // --- stance / slide ---
+  const want = inp.z ? 2 : inp.c ? 1 : 0;
+  const hv = Math.hypot(s.vx, s.vz);
+  if (s.slideCd > 0) s.slideCd = Math.max(0, s.slideCd - dt);
+  if (want === 1 && s.stance === 0 && s.onGround && inp.s && mf > 0 && hv > SLIDE.minSpeed && s.slideCd === 0) {
+    s.slide = SLIDE.time; s.sx = s.vx / hv; s.sz = s.vz / hv; s.slideCd = SLIDE.cooldown;
+  }
+  if (want >= s.stance) s.stance = want;
+  else { let t = want; while (t < s.stance && blocked(s, STANCE[t].h)) t++; s.stance = t; } // stand up only with headroom
+  if (s.slide > 0 && (s.stance !== 1 || !s.onGround)) s.slide = 0;
+  const h = STANCE[s.stance].h;
+
+  // --- horizontal velocity ---
+  let tx, tz;
+  if (s.slide > 0) {
+    s.slide = Math.max(0, s.slide - dt);
+    const k = s.slide / SLIDE.time;
+    const sp = STANCE[1].speed + (SLIDE.speed - STANCE[1].speed) * k;
+    tx = s.sx * sp; tz = s.sz * sp;
+    s.vx = tx; s.vz = tz;
+  } else {
+    const speed = s.stance > 0 ? STANCE[s.stance].speed : inp.s && mf > 0 ? PLAYER.sprint : PLAYER.walk;
+    tx = wx * speed; tz = wz * speed;
+    if (s.onGround) { s.vx = tx; s.vz = tz; }
+    else { const k = Math.min(1, 3 * dt); s.vx += (tx - s.vx) * k; s.vz += (tz - s.vz) * k; }
+  }
+
+  if (inp.j && s.onGround && s.stance === 0) { s.vy = PLAYER.jump; s.onGround = false; }
   s.vy -= PLAYER.gravity * dt;
 
   s.x += s.vx * dt;

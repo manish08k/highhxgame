@@ -5,6 +5,8 @@ const fmtTime = (ms) => {
 };
 
 // All DOM updates live here. Player names are always inserted with textContent (no HTML injection).
+import { VOICE_LINES } from '../../shared/chat.js';
+
 export class UI {
   constructor() {
     this.cache = {};
@@ -21,7 +23,7 @@ export class UI {
   // ---- menus ----
   screen(name) { for (const id of ['menu', 'lobby']) $(id).classList.toggle('active', id === name); }
   setOnline(n) { this._text('onlineCount', String(n)); }
-  setConn(ok) {
+  setConn(ok, msg) {
     const el = $('connStatus');
     el.textContent = ok ? 'SERVER ONLINE' : 'WAKING UP SERVER… (can take up to 1 min, keep this page open)';
     el.className = ok ? 'ok' : 'bad';
@@ -185,7 +187,79 @@ export class UI {
   hideGameOver() { clearInterval(this.goTimer); $('gameover').classList.add('hidden'); }
   showDisconnected(msg = '') { $('disconnectMsg').textContent = msg; $('disconnect').classList.remove('hidden'); }
   hideDisconnected() { $('disconnect').classList.add('hidden'); }
-  setWeapons(list, cur) {
+  setScope(on) { if (this.cache.scope !== on) { this.cache.scope = on; $('scope').classList.toggle('on', on); document.body.classList.toggle('scoped', on); } }
+  addChat(m) {
+    const log = $('chatLog');
+    const d = document.createElement('div');
+    d.className = `msg${m.tm ? ' tm' : ''}${m.v ? ' v' : ''}${m.t >= 0 ? ` t${m.t}` : ''}`;
+    const n = document.createElement('b'); n.textContent = (m.tm ? '[TEAM] ' : '') + m.n + (m.v ? ' 🔊' : '') + ':';
+    const t = document.createElement('span'); t.textContent = m.m;
+    d.append(n, t);
+    log.appendChild(d);
+    while (log.children.length > 7) log.removeChild(log.firstChild);
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 600); }, 9000);
+  }
+  openChat(teamOnly, onSend, onCancel) {
+    const box = $('chatBox'), inp = $('chatInput');
+    $('chatLabel').textContent = teamOnly ? 'TEAM' : 'ALL';
+    inp.value = '';
+    box.classList.remove('hidden');
+    const done = () => { box.classList.add('hidden'); inp.onkeydown = null; inp.blur(); };
+    inp.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { const v = inp.value; done(); onSend(v); }
+      else if (e.key === 'Escape') { done(); onCancel(); }
+    };
+    setTimeout(() => inp.focus(), 30);
+  }
+  showQuick(on) {
+    const q = $('quick');
+    if (on) {
+      q.textContent = '';
+      const h = document.createElement('small'); h.textContent = 'QUICK MESSAGE — press a number (B to close)';
+      q.appendChild(h);
+      VOICE_LINES.forEach((l, i) => {
+        const r = document.createElement('div');
+        const k = document.createElement('b'); k.textContent = String(i + 1);
+        r.append(k, document.createTextNode(l));
+        q.appendChild(r);
+      });
+    }
+    q.classList.toggle('hidden', !on);
+  }
+  showAccount(profile) {
+    $('acctOut').classList.toggle('hidden', !!profile);
+    $('acctIn').classList.toggle('hidden', !profile);
+    if (!profile) return;
+    $('acctName').textContent = profile.name;
+    const s = profile.stats;
+    const kd = s.deaths ? (s.kills / s.deaths).toFixed(2) : String(s.kills);
+    const el = $('acctStats');
+    el.textContent = '';
+    for (const [label, v] of [['KILLS', s.kills], ['DEATHS', s.deaths], ['K/D', kd], ['WINS', s.wins], ['MATCHES', s.matches], ['HEADSHOTS', s.headshots]]) {
+      const sp = document.createElement('span');
+      const b = document.createElement('b'); b.textContent = String(v);
+      sp.append(`${label} `, b);
+      el.appendChild(sp);
+    }
+  }
+  acctMsg(text, good = false) { const m = $('acctMsg'); m.textContent = text || ''; m.className = good ? 'ok' : ''; }
+  showLeaderboard(list) {
+    const tb = $('lbBody');
+    tb.textContent = '';
+    list.forEach((u, i) => {
+      const tr = document.createElement('tr');
+      const kd = u.deaths ? (u.kills / u.deaths).toFixed(2) : String(u.kills);
+      for (const v of [String(i + 1), u.name, String(u.kills), String(u.deaths), kd, String(u.wins)]) {
+        const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
+      }
+      tb.appendChild(tr);
+    });
+    if (!list.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.textContent = 'No ranked players yet'; tr.appendChild(td); tb.appendChild(tr); }
+    $('lbOverlay').classList.remove('hidden');
+  }
+  hideLeaderboard() { $('lbOverlay').classList.add('hidden'); }
+  setWeapons(list, cur, onPick) {
     const key = JSON.stringify([list, cur]);
     if (this.cache.wb === key) return;
     this.cache.wb = key;
@@ -198,6 +272,7 @@ export class UI {
       const n = document.createElement('b'); n.textContent = w.tag;
       const a = document.createElement('span'); a.textContent = String(w.ammo);
       d.append(k, n, a);
+      if (onPick) d.onclick = () => onPick(w.id);
       el.appendChild(d);
     });
   }

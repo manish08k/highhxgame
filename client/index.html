@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>HIGHHXGAME</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
@@ -25,6 +25,19 @@
     <div class="tag">TACTICAL ARENA // FREE-FOR-ALL</div>
     <label for="username">CALLSIGN</label>
     <input id="username" maxlength="16" placeholder="Enter username" autocomplete="off" spellcheck="false">
+    <div id="acct">
+      <div id="acctOut">
+        <div class="roster-title">ACCOUNT (optional — saves your stats)</div>
+        <div class="row"><input id="accUser" placeholder="Account name" autocomplete="username" spellcheck="false" maxlength="16"><input id="accPass" type="password" placeholder="Password" autocomplete="current-password" maxlength="64"></div>
+        <div class="row"><button id="loginBtn" class="btn ghost">LOG IN</button><button id="regBtn" class="btn ghost">REGISTER</button><button id="lbBtn0" class="btn ghost">TOP 10</button></div>
+      </div>
+      <div id="acctIn" class="hidden">
+        <div class="acct-name"><small>SIGNED IN</small><b id="acctName"></b></div>
+        <div id="acctStats"></div>
+        <div class="row"><button id="lbBtn" class="btn ghost">LEADERBOARD</button><button id="logoutBtn" class="btn ghost">LOG OUT</button></div>
+      </div>
+      <div id="acctMsg"></div>
+    </div>
     <select id="modeSelect">
       <option value="ffa">MODE: FREE-FOR-ALL</option>
       <option value="tdm">MODE: TEAM DEATHMATCH (RED vs BLUE)</option>
@@ -74,6 +87,11 @@
 
 <!-- HUD -->
 <div id="hud" class="hidden">
+  <div id="scope"><i></i><i></i></div>
+  <canvas id="minimap" width="340" height="340"></canvas>
+  <div id="chatLog"></div>
+  <div id="chatBox" class="hidden"><span id="chatLabel">ALL</span><input id="chatInput" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Type a message — Enter to send, Esc to cancel"></div>
+  <div id="quick" class="hidden"></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="hitmarker"></div>
   <div id="dmgOverlay"></div>
@@ -104,6 +122,8 @@
     <div class="logo small" id="pauseTitle">PAUSED</div>
     <button id="resumeBtn" class="btn primary">RESUME</button>
     <label>SENSITIVITY <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
+    <label>FIELD OF VIEW <input id="fov" type="range" min="60" max="100" step="1" value="75"></label>
+    <label>GRAPHICS <select id="quality"><option value="high">HIGH (shadows)</option><option value="low">LOW (faster, applies on next join)</option></select></label>
     <label>VOLUME <input id="vol" type="range" min="0" max="1" step="0.05" value="0.6"></label>
     <button id="fsBtn" class="btn ghost">FULLSCREEN</button>
     <button id="leaveBtn" class="btn danger">LEAVE MATCH</button>
@@ -119,12 +139,21 @@
   </div>
 </section>
 
+<section id="lbOverlay" class="overlay hidden">
+  <div class="card wide"><div class="logo small">TOP 10 — MOST KILLS</div>
+    <table><thead><tr><th>#</th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th><th>K/D</th><th>WINS</th></tr></thead><tbody id="lbBody"></tbody></table>
+    <button id="lbClose" class="btn primary">CLOSE</button>
+  </div>
+</section>
+
 <section id="disconnect" class="overlay hidden">
   <div class="card"><div class="logo small">CONNECTION LOST</div>
     <div id="disconnectMsg" class="help"></div>
     <div class="help">Trying to reconnect automatically…</div>
     <button class="btn primary" onclick="location.reload()">RELOAD PAGE</button></div>
 </section>
+
+<div id="touch"></div>
 
 <script type="module" src="js/main.js"></script>
 </body>

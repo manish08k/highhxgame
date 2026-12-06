@@ -13,7 +13,14 @@ Open the URL in 2+ tabs/devices. LAN play: `http://<your-LAN-IP>:3000`.
 Quick internet play (no deploy): `npx cloudflared tunnel --url http://localhost:3000` (or `ngrok http 3000`) and share the URL.
 
 ## Controls
-WASD move · Shift sprint · Space jump · LMB fire · R reload · Tab scoreboard · Esc pause
+WASD move · Shift sprint · Space jump · LMB fire · **RMB aim / scope** · R reload · 1-4 or wheel switch weapon ·
+**C crouch** (Shift+C while sprinting = slide) · **Z prone** · Enter/T chat · Y team chat · B quick messages · Tab scoreboard · Esc pause
+Phones/tablets get on-screen touch controls automatically.
+
+## Accounts & saved stats
+Optional. Register/login on the menu; kills, deaths, headshots, wins and matches are saved and a Top-10 leaderboard is shown.
+Set `AUTH_SECRET` (random string) and, for storage that survives restarts on free hosting, a free Upstash Redis:
+`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`. Without them a local JSON file (`data/users.json`) is used.
 
 ## Structure
 ```

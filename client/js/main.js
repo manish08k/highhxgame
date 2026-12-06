@@ -2,24 +2,78 @@ import { Network } from './net/Network.js';
 import { UI } from './ui/UI.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { Game } from './core/Game.js';
+import { SERVER_URL } from './config.js';
 
 const ui = new UI();
 const audio = new AudioManager();
 const net = new Network();
 const $ = (id) => document.getElementById(id);
 
+// ---------------- accounts ----------------
+let token = localStorage.getItem('hx_token') || null;
+let profile = null;
+
+async function api(path, method = 'GET', body, auth) {
+  const r = await fetch(`${SERVER_URL}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || 'Request failed'); e.status = r.status; throw e; }
+  return j;
+}
+function setProfile(p) {
+  profile = p;
+  ui.showAccount(p);
+  const u = $('username');
+  u.readOnly = !!p;
+  if (p) u.value = p.name;
+}
+async function loadMe() {
+  if (!token || profile) return;
+  try { setProfile((await api('/api/me', 'GET', null, token)).profile); }
+  catch (e) { if (e.status === 401) { token = null; localStorage.removeItem('hx_token'); } } // keep token on network errors
+}
+async function auth(kind) {
+  const name = $('accUser').value.trim(), password = $('accPass').value;
+  ui.acctMsg('');
+  try {
+    const j = await api(`/api/${kind}`, 'POST', { name, password });
+    token = j.token;
+    localStorage.setItem('hx_token', token);
+    $('accPass').value = '';
+    setProfile(j.profile);
+    ui.acctMsg(kind === 'register' ? 'Account created!' : 'Welcome back!', true);
+  } catch (e) { ui.acctMsg(e.message); }
+}
+async function showTop() {
+  try { ui.showLeaderboard((await api('/api/leaderboard')).top); }
+  catch (e) { ui.acctMsg(e.message); }
+}
+$('loginBtn').onclick = () => auth('login');
+$('regBtn').onclick = () => auth('register');
+$('accPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') auth('login'); });
+$('logoutBtn').onclick = () => { token = null; localStorage.removeItem('hx_token'); setProfile(null); $('username').value = ''; ui.acctMsg(''); };
+$('lbBtn').onclick = showTop;
+$('lbBtn0').onclick = showTop;
+$('lbClose').onclick = () => ui.hideLeaderboard();
+
+// ---------------- connection ----------------
 $('username').value = localStorage.getItem('hx_name') || '';
 const pre = (new URLSearchParams(location.search).get('room') || '').toUpperCase().slice(0, 5);
 if (pre) $('codeInput').value = pre;
 ui.setConn(net.connected);
 
-net.on('connect', () => ui.setConn(true));
+net.on('connect', () => { ui.setConn(true); loadMe(); });
 net.on('disconnect', () => { if (!net.joined) ui.setConn(false); });
 net.on('connect_error', () => ui.setConn(false));
 net.on('online', (n) => ui.setOnline(n));
 net.on('lobby', (info) => ui.setLobby(info));
+if (token) loadMe();
 
 function validName() {
+  if (profile) return profile.name; // signed-in players always use their account name
   const n = $('username').value.trim();
   if (n.length < 2) { $('username').focus(); $('username').style.borderColor = '#e5484d'; return null; }
   $('username').style.borderColor = '';
@@ -27,6 +81,7 @@ function validName() {
   return n;
 }
 
+// ---------------- rooms / lobby ----------------
 let team = 'auto';
 document.querySelectorAll('#teamPick [data-team]').forEach((b) => {
   b.onclick = () => {
@@ -84,7 +139,7 @@ $('joinBtn').onclick = async () => {
   audio.init();
   $('joinBtn').disabled = true;
   try {
-    const res = await net.join(name, team);
+    const res = await net.join(name, team, token);
     ui.screen(null);
     new Game({ net, ui, audio }).start(res);
   } catch (err) {

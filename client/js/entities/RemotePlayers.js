@@ -3,7 +3,7 @@ import { PLAYER_COLORS } from '../config.js';
 import { makeGlowTexture } from '../world/Effects.js';
 
 let glow = null;
-const WEAPON_LOOK = [ { z: 1, y: 1, x: 1 }, { z: 0.65, y: 0.95, x: 0.9 }, { z: 1.15, y: 1, x: 1.15 } ]; // ar, smg, sg
+const WEAPON_LOOK = [ { z: 1, y: 1, x: 1 }, { z: 0.65, y: 0.95, x: 0.9 }, { z: 1.15, y: 1, x: 1.15 }, { z: 1.45, y: 0.95, x: 0.9 } ]; // ar, smg, sg, sniper
 
 function buildModel(color) {
   const m = new THREE.Group();
@@ -121,7 +121,7 @@ export class RemotePlayers {
     model.add(tag.spr);
     model.visible = false;
     this.scene.add(model);
-    this.map.set(info.id, { info, model, tag, buf: [], dead: false, deadAt: 0, phase: 0, flashUntil: 0, crouchK: 0 });
+    this.map.set(info.id, { info, model, tag, buf: [], dead: false, deadAt: 0, phase: 0, flashUntil: 0, crouchK: 0, proneK: 0, slideK: 0 });
   }
   remove(id) {
     const e = this.map.get(id);
@@ -134,12 +134,21 @@ export class RemotePlayers {
   push(id, t, s) {
     const e = this.map.get(id);
     if (!e) return;
-    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, c: s.c });
+    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, c: s.c, sl: s.sl });
     if (e.buf.length > 40) e.buf.shift();
   }
   flash(id, now) {
     const e = this.map.get(id);
     if (e) { e.model.userData.flash.visible = true; e.flashUntil = now + 60; }
+  }
+  list() {
+    const out = [];
+    for (const [id, e] of this.map) {
+      const last = e.buf[e.buf.length - 1];
+      if (!last) continue;
+      out.push({ id, x: e.model.position.x, z: e.model.position.z, alive: !!last.a, team: e.info.t });
+    }
+    return out;
   }
   getPos(id) { const e = this.map.get(id); return e ? e.model.position : null; }
   muzzleWorld(id, out) {
@@ -167,17 +176,21 @@ export class RemotePlayers {
       const m = e.model;
       m.position.set(x, y, z);
       m.rotation.y = yaw;
-      m.userData.aim.rotation.x = pitch;
+      m.userData.aim.rotation.x = pitch + (Math.PI / 2) * e.proneK;
       const speed = Math.hypot(a.vx, a.vz);
       e.phase += speed * dt * 2.4;
       const sw = Math.sin(e.phase) * 0.8 * Math.min(1, speed / 5);
       m.userData.legs[0].rotation.x = sw;
       m.userData.legs[1].rotation.x = -sw;
-      e.crouchK += ((a.c ? 1 : 0) - e.crouchK) * Math.min(1, dt * 14);
-      const ck = e.crouchK;
+      const kk = Math.min(1, dt * 14);
+      e.crouchK += ((a.c === 1 ? 1 : 0) - e.crouchK) * kk;
+      e.proneK += ((a.c === 2 ? 1 : 0) - e.proneK) * kk;
+      e.slideK += ((a.sl > 0 ? 1 : 0) - e.slideK) * kk;
+      const ck = e.crouchK, pk = e.proneK;
       m.userData.legs.forEach((lg) => { lg.scale.y = 1 - 0.5 * ck; lg.position.y = 0.92 - 0.45 * ck; });
-      m.userData.upper.position.y = Math.abs(Math.sin(e.phase)) * 0.025 * Math.min(1, speed / 5) - 0.45 * ck;
-      e.tag.spr.position.y = 2.15 - 0.45 * ck;
+      m.userData.upper.position.y = Math.abs(Math.sin(e.phase)) * 0.025 * Math.min(1, speed / 5) * (1 - pk) - 0.45 * ck;
+      m.userData.upper.rotation.x = 0.45 * e.slideK;            // lean back while sliding
+      e.tag.spr.position.set(0, 2.15 - 0.45 * ck + (1.4 - 2.15) * pk, 1.5 * pk);
       const look = WEAPON_LOOK[a.w] || WEAPON_LOOK[0];
       m.userData.gun.scale.set(look.x, look.y, look.z);
 
@@ -189,7 +202,8 @@ export class RemotePlayers {
         e.tag.spr.visible = false;
       } else {
         e.dead = false;
-        m.rotation.x = 0;
+        m.rotation.x = -(Math.PI / 2) * e.proneK;
+        m.position.y += 0.24 * e.proneK;
         e.tag.spr.visible = true;
         m.visible = !a.pr || Math.floor(now / 90) % 2 === 0;
         if (e.tag.hp !== a.hp) drawTag(e.tag, e.info.name, a.hp, e.info.t);

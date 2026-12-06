@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { TICK_RATE, DT, SNAPSHOT_RATE, MATCH, PLAYER, MAX_NAME, PACK, REGEN } from '../../client/shared/constants.js';
-import { stepPlayer, createState } from '../../client/shared/movement.js';
+import { stepPlayer, createState, eyeOf } from '../../client/shared/movement.js';
 import { WEAPONS, WEAPON_ORDER } from '../../client/shared/weapons.js';
 import { HEALTH_PACKS } from '../../client/shared/map.js';
+import { VOICE_LINES } from '../../client/shared/chat.js';
 import { Player } from './Player.js';
 import { SpawnManager } from './SpawnManager.js';
 import { hitscan } from './hitscan.js';
@@ -11,8 +12,9 @@ import { clamp, num, r2, r3 } from '../util.js';
 // One authoritative deathmatch room. All damage, health, kills, deaths, ammo, pickups and
 // respawns are decided here; clients only send inputs and "fire"/"switch"/"reload" requests.
 export class GameRoom {
-  constructor(io, code, mode = 'ffa') {
+  constructor(io, code, mode = 'ffa', accounts = null) {
     this.io = io;
+    this.accounts = accounts;
     this.mode = mode; // 'ffa' | 'tdm'
     this.teamKills = [0, 0];
     this.code = code;
@@ -29,6 +31,8 @@ export class GameRoom {
     this.timer = null;
     this.packs = HEALTH_PACKS.map(() => ({ active: true, at: 0 }));
   }
+
+  rec(p, field) { if (this.accounts && p.userLower) this.accounts.bump(p.userLower, field); }
 
   // ---- loop ----
   start() {
@@ -93,7 +97,7 @@ export class GameRoom {
             }
           }
         } else p.queue.length = 0;
-        p.history.push({ t: now, x: p.state.x, y: p.state.y, z: p.state.z, c: p.state.crouch ? 1 : 0 });
+        p.history.push({ t: now, x: p.state.x, y: p.state.y, z: p.state.z, c: p.state.stance, yw: p.state.yaw });
         while (p.history.length && p.history[0].t < now - 1000) p.history.shift();
       } else {
         p.queue.length = 0;
@@ -208,10 +212,11 @@ export class GameRoom {
 
     const st = p.state;
     const speed = Math.hypot(st.vx, st.vz);
-    const spread = ((w.spreadBase + (speed > 0.5 ? w.spreadMove : 0) + (st.onGround ? 0 : w.spreadAir)) * (st.crouch ? 0.6 : 1) * Math.PI) / 180;
+    const spread = ((w.spreadBase + (speed > 0.5 ? w.spreadMove : 0) + (st.onGround ? 0 : w.spreadAir)) * (st.stance === 1 ? 0.6 : st.stance === 2 ? 0.4 : 1) * (data.ads ? w.adsSpread : 1) * Math.PI) / 180;
     const baseYaw = num(data.yaw, st.yaw);
     const basePitch = clamp(num(data.pitch, st.pitch), -1.55, 1.55);
-    const o = [st.x, st.y + (st.crouch ? PLAYER.crouchEye : PLAYER.eye), st.z];
+    const eye = eyeOf(st);
+    const o = [eye.x, eye.y, eye.z];
     const T = clamp(num(data.t, now - 100), now - 350, now);
 
     const ends = [];
@@ -239,6 +244,20 @@ export class GameRoom {
     }
     this.sendAmmo(p, now);
     if (p.ammo === 0) this.startReload(p, now);
+  }
+
+  handleChat(p, data) {
+    let text;
+    let voice = 0;
+    if (Number.isInteger(data.v) && VOICE_LINES[data.v]) { text = VOICE_LINES[data.v]; voice = 1; }
+    else {
+      text = String(data.m ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (!text) return;
+    }
+    const team = !!data.team && this.mode === 'tdm' && p.team >= 0;
+    const msg = { id: p.id, n: p.name, t: p.team, m: text, tm: team ? 1 : 0, v: voice };
+    if (team) { for (const q of this.players.values()) if (q.team === p.team && !q.away) this.toPlayer(q, 'chat', msg); }
+    else this.io.to(this.channel).emit('chat', msg);
   }
 
   handleSwitch(p, id) {
@@ -282,7 +301,8 @@ export class GameRoom {
     vic.queue.length = 0;
     vic.history.length = 0;
     vic.reloadingUntil = 0;
-    if (att !== vic) att.kills++;
+    if (att !== vic) { att.kills++; this.rec(att, 'kills'); if (head) this.rec(att, 'headshots'); }
+    this.rec(vic, 'deaths');
     if (this.mode === 'tdm' && att !== vic && att.team >= 0) this.teamKills[att.team]++;
     this.io.to(this.channel).emit('kill', {
       k: att.id, kn: att.name, kt: att.team, v: vic.id, vn: vic.name, vt: vic.team, w: att.weapon.tag, hs: head ? 1 : 0,
@@ -313,6 +333,11 @@ export class GameRoom {
       w = winner
         ? { id: winner.id, n: winner.name, k: winner.kills }
         : board[0] ? { id: board[0].id, n: board[0].n, k: board[0].k } : null;
+    }
+    for (const p of this.players.values()) {
+      this.rec(p, 'matches');
+      const won = this.mode === 'tdm' ? w.team >= 0 && p.team === w.team : w && w.id === p.id;
+      if (won) this.rec(p, 'wins');
     }
     this.io.to(this.channel).emit('match', { s: 'over', w, board, tk: this.teamKills, mode: this.mode, restartIn: MATCH.restartMs });
     this.broadcastLobby();
@@ -360,7 +385,7 @@ export class GameRoom {
         hp: Math.ceil(p.hp), a: p.alive ? 1 : 0, g: s.onGround ? 1 : 0,
         sq: p.seq, pr: now < p.protectedUntil ? 1 : 0,
         w: WEAPON_ORDER.indexOf(p.weapon.id),
-        c: s.crouch ? 1 : 0, tm: p.team,
+        c: s.stance, sl: r2(s.slide), sd: r2(s.slideCd), sx: r2(s.sx), sz: r2(s.sz), tm: p.team,
       });
     }
     let pk = 0;

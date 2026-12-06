@@ -5,8 +5,9 @@ export const MAX_ROOMS = 50;
 
 // Owns all private rooms. A room is created with a 5-char code and removed when nobody is in it.
 export class RoomManager {
-  constructor(io) {
+  constructor(io, accounts) {
     this.io = io;
+    this.accounts = accounts;
     this.rooms = new Map();
     this.sweeper = setInterval(() => this.sweep(), 15000);
   }
@@ -20,7 +21,7 @@ export class RoomManager {
   }
   create(mode = 'ffa') {
     if (this.rooms.size >= MAX_ROOMS) return null;
-    const room = new GameRoom(this.io, this.makeCode(), mode === 'tdm' ? 'tdm' : 'ffa');
+    const room = new GameRoom(this.io, this.makeCode(), mode === 'tdm' ? 'tdm' : 'ffa', this.accounts);
     room.start();
     this.rooms.set(room.code, room);
     return room;

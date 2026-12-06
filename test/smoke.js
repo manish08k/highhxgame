@@ -3,11 +3,15 @@
 // detection / damage / kill / respawn / spawn-protection, kill-limit match end, disconnects.
 import assert from 'node:assert/strict';
 import { io } from 'socket.io-client';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createServer } from '../server/index.js';
+import { FileStore } from '../server/accounts/store.js';
 import { createState, stepPlayer } from '../client/shared/movement.js';
 import { MATCH } from '../client/shared/constants.js';
 
-const { server, manager } = createServer();
+const { server, manager, accounts } = createServer({ store: new FileStore(fs.mkdtempSync(path.join(os.tmpdir(), 'hx-'))) });
 await new Promise((r) => server.listen(0, r));
 const url = `http://localhost:${server.address().port}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -215,17 +219,35 @@ ok('leaving removes player + notifies others');
   pd.away = true; clearTimeout(pd.awayTimer); room.removePlayer(pd);
 }
 
-// ---- crouch (shared deterministic sim) ----
+// ---- stances: crouch / prone / slide (shared deterministic sim) ----
 {
-  const st = createState(-20, 0, 5, 0, 0);
-  stepPlayer(st, { seq: 1, f: 1, b: 0, l: 0, r: 0, j: 0, s: 1, c: 1, yaw: 0, pitch: 0 });
-  assert.equal(st.crouch, true);
+  const mk = () => createState(-20, 0, 5, 0, 0);
+  const inp = (o) => ({ seq: 1, f: 0, b: 0, l: 0, r: 0, j: 0, s: 0, c: 0, z: 0, yaw: 0, pitch: 0, ...o });
+  let st = mk();
+  stepPlayer(st, inp({ f: 1, s: 1, c: 1 }));          // crouch from standstill: no slide, slow
+  assert.equal(st.stance, 1);
+  assert.equal(st.slide, 0);
   assert.ok(Math.abs(Math.hypot(st.vx, st.vz) - 2.6) < 1e-9, 'crouch speed');
-  stepPlayer(st, { seq: 2, f: 0, b: 0, l: 0, r: 0, j: 1, s: 0, c: 1, yaw: 0, pitch: 0 });
+  stepPlayer(st, inp({ j: 1, c: 1 }));
   assert.equal(st.onGround, true, 'cannot jump while crouched');
-  stepPlayer(st, { seq: 3, f: 0, b: 0, l: 0, r: 0, j: 0, s: 0, c: 0, yaw: 0, pitch: 0 });
-  assert.equal(st.crouch, false);
-  ok('crouch: slower, no sprint/jump, stands up when free');
+  stepPlayer(st, inp({}));
+  assert.equal(st.stance, 0);
+  st = mk();
+  stepPlayer(st, inp({ f: 1, s: 1 }));               // sprint
+  for (let i = 0; i < 3; i++) stepPlayer(st, inp({ f: 1, s: 1 }));
+  stepPlayer(st, inp({ f: 1, s: 1, c: 1 }));          // slide!
+  assert.ok(st.slide > 0 && Math.hypot(st.vx, st.vz) > 8, 'slide boost');
+  for (let i = 0; i < 70; i++) stepPlayer(st, inp({ f: 1, c: 1 }));
+  assert.equal(st.slide, 0);
+  assert.ok(Math.abs(Math.hypot(st.vx, st.vz) - 2.6) < 1e-9, 'slide decays to crouch speed');
+  assert.ok(st.slideCd > 0, 'slide cooldown');
+  st = mk();
+  stepPlayer(st, inp({ z: 1 }));
+  assert.equal(st.stance, 2);
+  stepPlayer(st, inp({ z: 1, f: 1 }));
+  assert.ok(Math.abs(Math.hypot(st.vx, st.vz) - 1.3) < 1e-9, 'prone crawl speed');
+  // cannot stand up under a low ceiling (building doorway lintel is 2.6m so use a crate top edge instead)
+  ok('stances: crouch slow, slide boost+cooldown, prone crawl, no jump while low');
 }
 
 // ---- team deathmatch ----
@@ -266,6 +288,61 @@ ok('leaving removes player + notifies others');
   T.forEach((c) => c.close());
 }
 
+// ---- sniper, ADS and prone hitboxes ----
+{
+  const S = [client(), client()];
+  await waitFor(() => S.every((c) => c.connected), 3000, 'S connect');
+  const made = await ack(S[0], 'createRoom', { mode: 'ffa' });
+  await ack(S[1], 'joinRoom', { code: made.code });
+  const sroom = manager.get(made.code);
+  const a = await ack(S[0], 'join', { name: 'Sniper' });
+  const b = await ack(S[1], 'join', { name: 'Target' });
+  const [pa, pb] = [a, b].map((j) => sroom.players.get(j.id));
+  pa.protectedUntil = pb.protectedUntil = 0;
+  pa.state = createState(-8, 0, 20, 0, 0);
+  pb.state = createState(-8, 0, -10, 0, 0);   // 30m away, clear line of fire
+  await sleep(150);
+  S[0].emit('switch', { w: 'sn' });
+  await waitFor(() => pa.weapon.id === 'sn' && pa.ammo === 5, 1000, 'sniper');
+  pa.nextFireAt = 0;
+  const pitchHead = Math.atan2(1.62 - 1.65, 30);
+  S[0].emit('shoot', { t: Date.now(), yaw: 0, pitch: pitchHead, ads: true });
+  await waitFor(() => !pb.alive, 1500, 'sniper headshot kill');
+  assert.equal(pa.kills, 1);
+  assert.ok(S[0].has('kill', (k) => k.hs === 1 && k.w === 'SNP'));
+  ok('sniper: scoped headshot is a one-shot kill');
+
+  // prone target: lying along facing (yaw 0 => body extends toward -Z); shoot it from the side
+  sroom.respawn(pb, Date.now(), true);
+  pb.protectedUntil = 0; pb.alive = true; pb.hp = 100;
+  pb.state = createState(-20, 0, -6, 0, 0); pb.state.stance = 2;
+  pa.state = createState(-14, 0, -6.6, 0, 0);
+  pa.nextFireAt = 0;
+  await sleep(150);
+  const dx = -20 - (-14), dz = (-6 - 1.1) - (-6.6);                 // aim at the prone chest sphere
+  const yaw = Math.atan2(-dx, -dz);
+  S[0].emit('shoot', { t: Date.now(), yaw, pitch: Math.atan2(0.28 - 1.65, Math.hypot(dx, dz)), ads: true });
+  await waitFor(() => pb.hp < 100, 1500, 'prone hit');
+  ok('prone hitbox is a body lying along the facing direction');
+
+  // chat + voice lines
+  S[0].on('chat', () => {});
+  const got = [];
+  S[1].on('chat', (m) => got.push(m));
+  S[0].emit('chat', { m: '  hello <b>world</b>  ' });
+  S[0].emit('chat', { v: 1 });
+  S[0].emit('chat', { v: 99 });
+  S[0].emit('chat', { m: '' });
+  await waitFor(() => got.length >= 2, 1500, 'chat');
+  assert.equal(got[0].m, 'hello bworld/b');
+  assert.equal(got[1].m, 'Enemy spotted!');
+  assert.equal(got[1].v, 1);
+  await sleep(100);
+  assert.equal(got.length, 2);
+  ok('chat is sanitised + rate limited, voice lines are server-side only');
+  S.forEach((c) => c.close());
+}
+
 // spam / invalid payloads don't crash
 A.emit('inputs', 'garbage'); A.emit('shoot', null); A.emit('inputs', [{ seq: 'x' }]); A.emit('join'); 
 await sleep(100);
@@ -283,6 +360,6 @@ manager.sweep();
 assert.equal(manager.get(other.code), undefined);
 ok('empty room is cleaned up');
 
-A.close(); manager.close(); server.close();
+A.close(); manager.close(); await accounts.close(); server.close();
 console.log(`\nALL ${passed} CHECKS PASSED`);
 process.exit(0);

@@ -19,9 +19,20 @@ function sanitizeInput(raw, lastSeq) {
   if (typeof pitch !== 'number' || !Number.isFinite(pitch)) return null;
   return {
     seq,
-    f: !!raw.f, b: !!raw.b, l: !!raw.l, r: !!raw.r, j: !!raw.j, s: !!raw.s, c: !!raw.c,
+    f: !!raw.f, b: !!raw.b, l: !!raw.l, r: !!raw.r, j: !!raw.j, s: !!raw.s, c: !!raw.c, z: !!raw.z,
     yaw,
     pitch: clamp(pitch, -1.55, 1.55),
+  };
+}
+
+function makeWindowLimiter(max, ms) {
+  const hits = [];
+  return () => {
+    const now = Date.now();
+    while (hits.length && now - hits[0] > ms) hits.shift();
+    if (hits.length >= max) return false;
+    hits.push(now);
+    return true;
   };
 }
 
@@ -61,7 +72,7 @@ function joinAck(room, p) {
   };
 }
 
-export function registerSocketHandlers(io, manager) {
+export function registerSocketHandlers(io, manager, accounts) {
   const pushOnline = () => io.emit('online', io.engine.clientsCount);
 
   io.on('connection', (socket) => {
@@ -69,6 +80,7 @@ export function registerSocketHandlers(io, manager) {
     const okShoot = makeLimiter(30);
     const okRoom = makeLimiter(5);
     const okSwitch = makeLimiter(10);
+    const okChat = makeWindowLimiter(5, 6000);
     pushOnline();
 
     const leave = () => {
@@ -105,19 +117,36 @@ export function registerSocketHandlers(io, manager) {
 
     socket.on('leaveRoom', () => leave());
 
-    socket.on('join', (data, ack) => {
+    socket.on('join', async (data, ack) => {
       if (typeof ack !== 'function') return;
       const room = socket.data.room;
       if (!room) return ack({ ok: false, error: 'Join a room first' });
-      if (socket.data.player) return ack({ ok: false, error: 'Already joined' });
+      if (socket.data.player || socket.data.joining) return ack({ ok: false, error: 'Already joined' });
       if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
+      socket.data.joining = true;
+      try {
+        let user = null;
+        if (accounts && data && data.token) { try { user = await accounts.userFromToken(data.token); } catch (_) { user = null; } }
+        let name = sanitizeName(user ? user.name : data && data.name);
+        if (user) {
+          if ([...room.players.values()].some((q) => q.userLower === user.lower)) return ack({ ok: false, error: 'You are already in this room' });
+        } else if (accounts && (await accounts.isRegistered(name.toLowerCase()))) {
+          name = name.slice(0, 11) + '_guest'; // registered names are reserved
+        }
+        if (!socket.connected || socket.data.room !== room || socket.data.player) return ack({ ok: false, error: 'Join cancelled' });
+        if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
 
-      const p = room.addPlayer(socket.id, sanitizeName(data && data.name), data && data.team);
-      socket.data.player = p;
-      ack(joinAck(room, p));
-      socket.to(room.channel).emit('playerJoined', p.pub());
-      room.broadcastScores();
-      room.broadcastLobby();
+        const p = room.addPlayer(socket.id, name, data && data.team);
+        p.userLower = user ? user.lower : null;
+        socket.data.player = p;
+        ack(joinAck(room, p));
+        socket.to(room.channel).emit('playerJoined', p.pub());
+        room.broadcastScores();
+        room.broadcastLobby();
+      } catch (e) {
+        console.error('[join]', e);
+        ack({ ok: false, error: 'Join failed' });
+      } finally { socket.data.joining = false; }
     });
 
     socket.on('inputs', (arr) => {
@@ -151,6 +180,11 @@ export function registerSocketHandlers(io, manager) {
       socket.join(room.channel);
       ack(joinAck(room, p));
       pushOnline();
+    });
+
+    socket.on('chat', (data) => {
+      const p = socket.data.player;
+      if (p && data && typeof data === 'object' && okChat()) socket.data.room.handleChat(p, data);
     });
 
     socket.on('reload', () => {

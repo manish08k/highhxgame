@@ -115,3 +115,55 @@ tr.me td{color:var(--accent);background:rgba(232,185,35,.07)}
 #lobbyRoster li.t0{border-color:#e5484d}#lobbyRoster li.t1{border-color:#3e9bff}
 tr.t0 td:nth-child(2){color:#ff8d92}tr.t1 td:nth-child(2){color:#8ec5ff}tr.me td{color:var(--accent)!important}
 .feed .t0{color:#ff8d92}.feed .t1{color:#8ec5ff}
+
+.card{max-height:94vh;overflow:auto}
+#acct{display:flex;flex-direction:column;gap:8px}
+#acct .row input{flex:1;min-width:0;padding:10px 12px;background:#0d1117;border:1px solid var(--line);color:var(--text);font:600 15px inherit;font-family:inherit;letter-spacing:.06em;outline:none}
+#acct .btn{padding:9px 8px;font-size:13px;letter-spacing:.08em}
+#acctMsg{font-size:13px;color:var(--danger);min-height:16px}#acctMsg.ok{color:var(--ok)}
+.acct-name{display:flex;flex-direction:column}.acct-name small{color:var(--dim);font-size:11px}.acct-name b{font-size:22px;color:var(--accent)}
+#acctStats{font-size:14px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap}#acctStats b{color:var(--text)}
+#lbOverlay{pointer-events:auto}
+#pause select{padding:8px;background:#0d1117;border:1px solid var(--line);color:var(--text);font-family:inherit;font-size:14px}
+/* scope */
+#scope{position:fixed;inset:0;display:none;pointer-events:none;background:radial-gradient(circle at center,transparent 0,transparent 31vmin,#000 31.4vmin)}
+#scope.on{display:block}
+#scope i{position:absolute;background:#000;opacity:.85}
+#scope i:nth-child(1){left:50%;top:50%;width:2px;height:62vmin;transform:translate(-50%,-50%)}
+#scope i:nth-child(2){left:50%;top:50%;height:2px;width:62vmin;transform:translate(-50%,-50%)}
+/* minimap + chat */
+#minimap{position:absolute;left:22px;top:104px;width:170px;height:170px;border-radius:50%;background:rgba(10,13,17,.55);box-shadow:0 0 0 2px rgba(255,255,255,.08)}
+#chatLog{position:absolute;left:22px;bottom:118px;width:min(360px,60vw);display:flex;flex-direction:column;gap:3px;font-size:15px;font-weight:600}
+#chatLog .msg{background:rgba(10,13,17,.55);padding:3px 9px;border-left:3px solid #666;transition:opacity .6s;word-break:break-word}
+#chatLog .msg b{margin-right:6px}#chatLog .msg.tm{border-color:var(--ok)}#chatLog .msg.v{color:var(--accent)}
+#chatLog .t0 b{color:#ff8d92}#chatLog .t1 b{color:#8ec5ff}
+#chatBox{position:fixed;left:22px;bottom:84px;width:min(420px,70vw);display:flex;gap:8px;align-items:center;z-index:25;pointer-events:auto;background:rgba(10,13,17,.9);border:1px solid var(--accent);padding:6px 10px}
+#chatBox span{color:var(--accent);font-weight:700;font-size:13px}
+#chatInput{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--text);font:600 16px inherit;font-family:inherit}
+#quick{position:absolute;left:22px;top:300px;background:rgba(10,13,17,.85);border-left:3px solid var(--accent);padding:8px 14px;font-size:16px;line-height:1.7}
+#quick small{color:var(--dim)}#quick b{color:var(--accent);margin-right:8px}
+#weapons .slot{pointer-events:auto}
+/* touch controls */
+#touch{position:fixed;inset:0;z-index:15;display:none;touch-action:none;-webkit-touch-callout:none}
+body.touch-on #touch{display:block}
+body.touch-on .help,body.touch-on #netinfo{display:none}
+#touch .lookzone{position:absolute;right:0;top:0;width:58%;height:100%}
+#touch .joy{position:absolute;left:28px;bottom:28px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.18)}
+#touch .knob{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px;border-radius:50%;background:rgba(232,185,35,.55)}
+#touch .tbtn{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(10,13,17,.55);border:2px solid rgba(255,255,255,.25);color:#fff;font-weight:700;font-size:12px;letter-spacing:.05em;user-select:none}
+#touch .tbtn.on{background:rgba(232,185,35,.55)}
+#touch .fire{right:34px;bottom:70px;width:96px;height:96px;font-size:16px;background:rgba(229,72,77,.45)}
+#touch .jump{right:150px;bottom:40px;width:64px;height:64px}
+#touch .crouch{right:150px;bottom:116px;width:58px;height:58px}
+#touch .prone{right:150px;bottom:182px;width:50px;height:50px}
+#touch .scope{right:44px;bottom:182px;width:60px;height:60px}
+#touch .reload{right:226px;bottom:40px;width:56px;height:56px}
+#touch .swap{right:226px;bottom:104px;width:52px;height:52px}
+#touch .chat{right:226px;bottom:164px;width:46px;height:46px}
+#touch .menu{right:14px;top:12px;width:44px;height:44px}
+body.touch-on #hud .health{left:auto;right:auto;bottom:196px;left:24px}
+body.touch-on #minimap{width:120px;height:120px;top:96px}
+body.touch-on #weapons{bottom:auto;top:12px;left:50%;transform:translateX(-50%)}
+body.touch-on #timerWrap{top:70px}
+body.touch-on .ammo{bottom:200px;right:18px}
+body.scoped #crosshair{display:none}

@@ -19,7 +19,8 @@ export class ViewModel {
     this.rig.add(this.gun);
     this.base = new THREE.Vector3(0.16, -0.17, -0.38);
     this.kick = 0; this.draw = 1; this.bobT = 0; this.swayX = 0; this.swayY = 0;
-    this.sprintK = 0; this.reloadK = 0; this.flashT = 0;
+    this.sprintK = 0; this.reloadK = 0; this.flashT = 0; this.adsK = 0;
+    this.adsBase = new THREE.Vector3(0, -0.12, -0.34);
     this.kickScale = 1;
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture(), color: 0xffc070, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
     this.flash.visible = false;
@@ -100,6 +101,25 @@ export class ViewModel {
       hands(g, -0.4);
       this.models.sg = m;
     }
+    // --- Sniper ---
+    {
+      const m = make(-1.12), g = m.group;
+      const glass = new THREE.MeshStandardMaterial({ color: 0x0a1a2a, metalness: 0.9, roughness: 0.1 });
+      part(g, box(0.055, 0.085, 0.45), dark, 0, 0, -0.05);
+      part(g, cyl(0.014, 1.0), metal, 0, 0.012, -0.72, Math.PI / 2);
+      part(g, cyl(0.022, 0.12), metal, 0, 0.012, -1.1, Math.PI / 2);
+      part(g, box(0.05, 0.1, 0.36), wood, 0, -0.015, 0.3, 0.08);
+      part(g, box(0.04, 0.1, 0.05), wood, 0, -0.09, 0.1, -0.3);
+      m.mag = part(g, box(0.035, 0.08, 0.07), metal, 0, -0.07, -0.05);
+      part(g, cyl(0.032, 0.34), dark, 0, 0.09, -0.12, Math.PI / 2);        // scope tube
+      part(g, cyl(0.04, 0.05), dark, 0, 0.09, -0.3, Math.PI / 2);          // objective
+      part(g, cyl(0.036, 0.03), glass, 0, 0.09, -0.32, Math.PI / 2);
+      part(g, box(0.02, 0.03, 0.02), metal, 0, 0.055, -0.06);              // mounts
+      part(g, box(0.02, 0.03, 0.02), metal, 0, 0.055, -0.22);
+      part(g, cyl(0.008, 0.07), metal, 0.055, 0.0, 0.0, 0, 0, Math.PI / 2); // bolt handle
+      hands(g, -0.42);
+      this.models.sn = m;
+    }
     for (const m of Object.values(this.models)) { m.group.visible = false; this.gun.add(m.group); }
   }
 
@@ -143,10 +163,12 @@ export class ViewModel {
     const rl = p.reloading ? Math.sin(clamp(p.reloadT, 0, 1) * Math.PI) : 0;
     this.reloadK += (rl - this.reloadK) * k(14);
 
+    this.adsK += ((p.ads ? 1 : 0) - this.adsK) * k(14);
+    const a = this.adsK, na = 1 - a * 0.85; // less bob/sway while aiming
     this.gun.position.set(
-      this.base.x + bobX + this.swayX + this.sprintK * 0.05,
-      this.base.y + bobY + this.swayY - (1 - this.draw) * 0.5 - this.reloadK * 0.12 - this.sprintK * 0.05,
-      this.base.z + this.kick * 0.05
+      (this.base.x + (this.adsBase.x - this.base.x) * a) + (bobX + this.swayX) * na + this.sprintK * 0.05,
+      (this.base.y + (this.adsBase.y - this.base.y) * a) + (bobY + this.swayY) * na - (1 - this.draw) * 0.5 - this.reloadK * 0.12 - this.sprintK * 0.05,
+      (this.base.z + (this.adsBase.z - this.base.z) * a) + this.kick * 0.05 * na
     );
     this.gun.rotation.set(
       this.kick * 0.05 - this.sprintK * 0.25 - this.reloadK * 0.5,

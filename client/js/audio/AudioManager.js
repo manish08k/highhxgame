@@ -63,7 +63,13 @@ export class AudioManager {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     const out = this._out(gain, pan);
-    if (kind === 'sg') {
+    if (kind === 'sn') {
+      this._noise(out, t, 0.55, 'lowpass', 4500, 150, 1.4);
+      this._noise(out, t, 0.08, 'highpass', 2000, 2000, 0.8);
+      this._tone(out, t, 90, 22, 0.35, 1.3);
+      this._noise(out, t + 0.55, 0.05, 'bandpass', 1800, 1500, 0.6, 0.1); // bolt
+      this._noise(out, t + 0.7, 0.05, 'bandpass', 2400, 2000, 0.6, 0.1);
+    } else if (kind === 'sg') {
       this._noise(out, t, 0.38, 'lowpass', 3600, 200, 1.3);
       this._noise(out, t, 0.06, 'highpass', 2500, 2500, 0.6);
       this._tone(out, t, 120, 28, 0.24, 1.2);
