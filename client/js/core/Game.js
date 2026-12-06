@@ -143,6 +143,7 @@ export class Game {
     else if (code.startsWith('Digit')) { const id = WEAPON_ORDER[Number(code.slice(5)) - 1]; if (id) this.switchTo(id); }
     else if (code === 'KeyZ') { if (this.alive) this.proneToggle = !this.proneToggle; }
     else if (code === 'KeyC' || code === 'Space') this.proneToggle = false; // crouch/jump gets you up from prone
+    else if (code === 'KeyQ') this.input.rightDown = !this.input.rightDown; // toggle aim/scope (works without a right mouse button)
     else if (code === 'KeyB') this.setQuick(true);
     else if (code === 'Enter' || code === 'KeyT') this.openChat(false);
     else if (code === 'KeyY') this.openChat(true);
@@ -338,6 +339,7 @@ export class Game {
     this.nextShotAt = performance.now() + this.weapon.switchMs;
     this.net.switchWeapon(id);
     this.audio.switch();
+    if (id === 'sn' && !this.scopeHint) { this.scopeHint = true; this.ui.notice('SCOPE: HOLD RIGHT-CLICK OR PRESS Q'); }
   }
 
   requestReload() {

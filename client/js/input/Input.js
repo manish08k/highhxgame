@@ -7,6 +7,7 @@ export class Input {
     this.keys = new Set();
     this.mouseDown = false;
     this.rightDown = false; // aim down sights
+    this.ctrlClick = false;
     this.dx = 0;
     this.dy = 0;
     this.onMove = null;
@@ -53,12 +54,12 @@ export class Input {
     });
     document.addEventListener('mousedown', (e) => {
       if (!this.locked || this.touch) return;
-      if (e.button === 0) this.mouseDown = true;
-      else if (e.button === 2) this.rightDown = true;
+      if (e.button === 2 || (e.button === 0 && e.ctrlKey)) { this.rightDown = true; this.ctrlClick = e.button === 0; } // Ctrl+click = right click on Mac
+      else if (e.button === 0) this.mouseDown = true;
     });
     document.addEventListener('mouseup', (e) => {
+      if (e.button === 2 || this.ctrlClick) { this.rightDown = false; this.ctrlClick = false; }
       if (e.button === 0) this.mouseDown = false;
-      else if (e.button === 2) this.rightDown = false;
     });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => {
