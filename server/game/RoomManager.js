@@ -1,4 +1,4 @@
-import { GameRoom } from './GameRoom.js';
+import { GameRoom, normalizeRules } from './GameRoom.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 export const MAX_ROOMS = 50;
@@ -19,9 +19,9 @@ export class RoomManager {
     } while (this.rooms.has(c));
     return c;
   }
-  create(mode = 'ffa') {
+  create(opts = {}) {
     if (this.rooms.size >= MAX_ROOMS) return null;
-    const room = new GameRoom(this.io, this.makeCode(), mode === 'tdm' ? 'tdm' : 'ffa', this.accounts);
+    const room = new GameRoom(this.io, this.makeCode(), normalizeRules(opts), this.accounts);
     room.start();
     this.rooms.set(room.code, room);
     return room;
@@ -40,7 +40,7 @@ export class RoomManager {
   }
   stats() {
     let players = 0;
-    for (const r of this.rooms.values()) players += r.players.size;
+    for (const r of this.rooms.values()) players += r.humanCount();
     return { rooms: this.rooms.size, players };
   }
   close() {

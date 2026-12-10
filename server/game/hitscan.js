@@ -1,6 +1,6 @@
 import { HIT } from '../../client/shared/constants.js';
 import { rayAABB, raySphere } from '../../client/shared/ray.js';
-import { rayWorld } from '../../client/shared/map.js';
+import { rayWorld } from '../../client/shared/maps.js';
 
 // Position of a player at server time t (lag compensation), interpolated from history.
 export function positionAt(player, t) {
@@ -49,8 +49,8 @@ function hitPlayer(o, d, pos) {
 }
 
 // Returns { t, player, head } - nearest hit along the ray (walls block players).
-export function hitscan(o, d, shooter, players, time, range) {
-  const best = { t: rayWorld(o[0], o[1], o[2], d[0], d[1], d[2], range), player: null, head: false };
+export function hitscan(o, d, shooter, players, time, range, map) {
+  const best = { t: rayWorld(map, o[0], o[1], o[2], d[0], d[1], d[2], range), player: null, head: false };
   for (const p of players.values()) {
     if (p === shooter || !p.alive || p.away) continue;
     if (shooter.team >= 0 && p.team === shooter.team) continue; // no friendly fire: bullets pass through teammates

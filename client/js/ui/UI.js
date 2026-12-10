@@ -6,6 +6,7 @@ const fmtTime = (ms) => {
 
 // All DOM updates live here. Player names are always inserted with textContent (no HTML injection).
 import { VOICE_LINES } from '../../shared/chat.js';
+import { MAPS } from '../../shared/maps.js';
 
 export class UI {
   constructor() {
@@ -37,6 +38,10 @@ export class UI {
   setLobby(info) {
     this._text('lobbyMode', info.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE-FOR-ALL');
     $('teamPick').classList.toggle('hidden', info.mode !== 'tdm');
+    if (info.mapName) {
+      const size = info.mode === 'tdm' ? ` (${info.max / 2}v${info.max / 2})` : '';
+      this._text('lobbyRules', `${info.mapName.toUpperCase()} · ${info.max} PLAYERS${size} · FIRST TO ${info.killLimit} · ${info.timeMin} MIN${info.bots ? ` · ${info.bots} BOTS` : ''}`);
+    }
     this._text('lobbyCount', String(info.count));
     this._text('lobbyMax', String(info.max));
     this._text('lobbyKillLimit', String(info.killLimit));
@@ -174,7 +179,27 @@ export class UI {
     $('resumeBtn').textContent = title === 'PAUSED' ? 'RESUME' : 'DEPLOY';
     $('pause').classList.toggle('hidden', !show);
   }
-  showGameOver(m, meId) {
+  setNades(n) { this._text('nades', `G  ×${n}`); }
+  setSpec(name, on) {
+    const el = $('specLabel');
+    el.classList.toggle('hidden', !on);
+    if (on) el.textContent = `KILL CAM · ${name} · ◀ ▶ or click to switch`;
+  }
+  setVotes(tally) {
+    document.querySelectorAll('#voteRow [data-map]').forEach((b) => { b.querySelector('i').textContent = String(tally[b.dataset.map] || 0); });
+  }
+  showGameOver(m, meId, onVote) {
+    const row = $('voteRow');
+    row.textContent = '';
+    for (const id of m.maps || []) {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.dataset.map = id;
+      b.append(`VOTE ${MAPS[id].name.toUpperCase()} (`, document.createElement('i'), ')');
+      b.querySelector('i').textContent = '0';
+      b.onclick = () => { row.querySelectorAll('.btn').forEach((x) => x.classList.toggle('on', x === b)); onVote(id); };
+      row.appendChild(b);
+    }
     $('goWinner').textContent = m.w ? `${m.w.n} (${m.w.k} kills)` : '—';
     this._board($('goBody'), m.board, meId);
     $('gameover').classList.remove('hidden');
@@ -191,7 +216,7 @@ export class UI {
   addChat(m) {
     const log = $('chatLog');
     const d = document.createElement('div');
-    d.className = `msg${m.tm ? ' tm' : ''}${m.v ? ' v' : ''}${m.t >= 0 ? ` t${m.t}` : ''}`;
+    d.className = `msg${m.sys ? ' sys' : ''}${m.tm ? ' tm' : ''}${m.v ? ' v' : ''}${m.t >= 0 ? ` t${m.t}` : ''}`;
     const n = document.createElement('b'); n.textContent = (m.tm ? '[TEAM] ' : '') + m.n + (m.v ? ' 🔊' : '') + ':';
     const t = document.createElement('span'); t.textContent = m.m;
     d.append(n, t);

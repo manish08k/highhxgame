@@ -5,11 +5,13 @@ import { makeGlowTexture } from '../world/Effects.js';
 let glow = null;
 const WEAPON_LOOK = [ { z: 1, y: 1, x: 1 }, { z: 0.65, y: 0.95, x: 0.9 }, { z: 1.15, y: 1, x: 1.15 }, { z: 1.45, y: 0.95, x: 0.9 } ]; // ar, smg, sg, sniper
 
-function buildModel(color) {
+const SUITS = [0x2f3629, 0x3a3226, 0x28323d, 0x353535, 0x3d2c2c, 0x27382f, 0x2f2d3d, 0x3b3b2a];
+
+function buildModel(color, look = { c: 0, h: 0 }) {
   const m = new THREE.Group();
   m.rotation.order = 'YXZ';
   const mt = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
-  const suit = mt(0x2f3629), vest = mt(0x1f242a), plate = mt(0x3b424a), skin = mt(0xc89a76, { roughness: 0.7 });
+  const suit = mt(SUITS[(look.c | 0) % 8]), vest = mt(0x1f242a), plate = mt(0x3b424a), skin = mt(0xc89a76, { roughness: 0.7 });
   const boot = mt(0x16181b), glove = mt(0x15171a), helmet = mt(0x2a3038, { roughness: 0.6 });
   const accent = mt(color, { roughness: 0.5, emissive: color, emissiveIntensity: 0.35 });
   const metal = mt(0x1b1d21, { metalness: 0.7, roughness: 0.45 });
@@ -47,9 +49,21 @@ function buildModel(color) {
   for (const sx of [-0.33, 0.33]) add(upper, 0.17, 0.1, 0.22, plate, sx, 1.57, 0); // shoulder pads
   add(upper, 0.1, 0.1, 0.1, skin, 0, 1.6, 0);             // neck
   add(upper, 0.2, 0.22, 0.22, skin, 0, 1.66, 0);          // head
-  add(upper, 0.3, 0.12, 0.32, helmet, 0, 1.78, 0.0);      // helmet
-  add(upper, 0.32, 0.04, 0.36, helmet, 0, 1.73, -0.02);   // brim
-  add(upper, 0.3, 0.05, 0.33, accent, 0, 1.75, 0);        // helmet band
+  const hat = look.h | 0;
+  if (hat === 1) {                                         // cap
+    add(upper, 0.27, 0.08, 0.28, accent, 0, 1.77, 0);
+    add(upper, 0.26, 0.02, 0.16, accent, 0, 1.74, -0.2);
+  } else if (hat === 2) {                                  // beanie
+    add(upper, 0.25, 0.12, 0.26, accent, 0, 1.77, 0);
+    add(upper, 0.05, 0.05, 0.05, plate, 0, 1.85, 0);
+  } else if (hat === 3) {                                  // hood
+    add(upper, 0.29, 0.22, 0.29, vest, 0, 1.72, 0.02);
+    add(upper, 0.22, 0.1, 0.04, boot, 0, 1.64, -0.14);
+  } else {                                                 // helmet
+    add(upper, 0.3, 0.12, 0.32, helmet, 0, 1.78, 0.0);
+    add(upper, 0.32, 0.04, 0.36, helmet, 0, 1.73, -0.02);
+    add(upper, 0.3, 0.05, 0.33, accent, 0, 1.75, 0);
+  }
   add(upper, 0.22, 0.07, 0.05, accent, 0, 1.67, -0.12);   // glowing goggles
   add(upper, 0.2, 0.09, 0.06, boot, 0, 1.58, -0.11);      // face mask
   add(upper, 0.38, 0.42, 0.16, suit, 0, 1.38, 0.26);      // backpack
@@ -116,12 +130,12 @@ export class RemotePlayers {
   }
   add(info) {
     if (this.map.has(info.id)) return;
-    const model = buildModel(PLAYER_COLORS[info.color % PLAYER_COLORS.length]);
+    const model = buildModel(PLAYER_COLORS[info.color % PLAYER_COLORS.length], info.skin);
     const tag = makeTag();
     model.add(tag.spr);
     model.visible = false;
     this.scene.add(model);
-    this.map.set(info.id, { info, model, tag, buf: [], dead: false, deadAt: 0, phase: 0, flashUntil: 0, crouchK: 0, proneK: 0, slideK: 0 });
+    this.map.set(info.id, { info, model, tag, buf: [], dead: false, deadAt: 0, phase: 0, flashUntil: 0, crouchK: 0, proneK: 0, slideK: 0, view: null, specHidden: false });
   }
   remove(id) {
     const e = this.map.get(id);
@@ -141,6 +155,8 @@ export class RemotePlayers {
     const e = this.map.get(id);
     if (e) { e.model.userData.flash.visible = true; e.flashUntil = now + 60; }
   }
+  getView(id) { const e = this.map.get(id); return e ? e.view : null; }
+  setHidden(id, v) { const e = this.map.get(id); if (e) e.specHidden = v; }
   list() {
     const out = [];
     for (const [id, e] of this.map) {
@@ -173,6 +189,7 @@ export class RemotePlayers {
       const pitch = a.pitch + (c.pitch - a.pitch) * k;
       while (b.length > 2 && b[1].t < rt - 500) b.shift();
 
+      e.view = { x, y, z, yaw, pitch, c: a.c | 0 };
       const m = e.model;
       m.position.set(x, y, z);
       m.rotation.y = yaw;
@@ -208,6 +225,7 @@ export class RemotePlayers {
         m.visible = !a.pr || Math.floor(now / 90) % 2 === 0;
         if (e.tag.hp !== a.hp) drawTag(e.tag, e.info.name, a.hp, e.info.t);
       }
+      if (e.specHidden) m.visible = false;
       if (e.flashUntil && now > e.flashUntil) { m.userData.flash.visible = false; e.flashUntil = 0; }
     }
   }

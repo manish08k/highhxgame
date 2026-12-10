@@ -87,6 +87,7 @@ export class TouchControls {
     btn('reload', 'RELOAD', ...tap('KeyR'));
     btn('swap', 'SWAP', () => inp.onWheel && inp.onWheel(1), null);
     btn('scope', 'SCOPE', () => { inp.rightDown = !inp.rightDown; }, null);
+    btn('nade', 'NADE', ...tap('KeyG'));
     btn('chat', 'CHAT', () => actions.chat(), null);
     btn('menu', 'II', () => actions.menu(), null);
   }

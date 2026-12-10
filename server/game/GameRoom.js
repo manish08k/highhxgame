@@ -2,34 +2,63 @@ import { randomUUID } from 'node:crypto';
 import { TICK_RATE, DT, SNAPSHOT_RATE, MATCH, PLAYER, MAX_NAME, PACK, REGEN } from '../../client/shared/constants.js';
 import { stepPlayer, createState, eyeOf } from '../../client/shared/movement.js';
 import { WEAPONS, WEAPON_ORDER } from '../../client/shared/weapons.js';
-import { HEALTH_PACKS } from '../../client/shared/map.js';
+import { MAPS, MAP_IDS, rayWorld } from '../../client/shared/maps.js';
 import { VOICE_LINES } from '../../client/shared/chat.js';
 import { Player } from './Player.js';
 import { SpawnManager } from './SpawnManager.js';
 import { hitscan } from './hitscan.js';
+import { Bot } from './Bot.js';
 import { clamp, num, r2, r3 } from '../util.js';
 
-// One authoritative deathmatch room. All damage, health, kills, deaths, ammo, pickups and
-// respawns are decided here; clients only send inputs and "fire"/"switch"/"reload" requests.
+const BOT_NAMES = ['Viper', 'Reaper', 'Ghost', 'Falcon', 'Rook', 'Nova', 'Blaze', 'Echo', 'Raven', 'Titan'];
+const BAD_WORDS = /\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|cunt\w*|dick\w*|whore\w*|slut\w*)\b/gi;
+const NADE = { radius: 6, damage: 120, fuse: 2.4, gravity: 18, r: 0.12 };
+
+const clampInt = (v, a, b, d) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? clamp(n, a, b) : d; };
+
+// Validates room options coming from the client.
+export function normalizeRules(o = {}) {
+  const mode = o.mode === 'tdm' ? 'tdm' : 'ffa';
+  let map = o.map;
+  if (map === 'random') map = MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)];
+  if (!MAPS[map]) map = 'yard';
+  const maxPlayers = clampInt(o.maxPlayers, 2, MATCH.maxPlayers, MATCH.maxPlayers);
+  return {
+    mode, map, maxPlayers,
+    killLimit: clampInt(o.killLimit, 5, 100, mode === 'tdm' ? MATCH.teamKillLimit : MATCH.killLimit),
+    timeLimitMs: clampInt(o.timeMin, 2, 30, MATCH.timeLimitMs / 60000) * 60000,
+    bots: clampInt(o.bots, 0, Math.min(8, maxPlayers - 1), 0),
+  };
+}
+
+// One authoritative room. All damage, health, kills, deaths, ammo, grenades, pickups and
+// respawns are decided here; clients only send inputs and fire/switch/reload/grenade requests.
 export class GameRoom {
-  constructor(io, code, mode = 'ffa', accounts = null) {
+  constructor(io, code, rules = normalizeRules(), accounts = null) {
     this.io = io;
     this.accounts = accounts;
-    this.mode = mode; // 'ffa' | 'tdm'
-    this.teamKills = [0, 0];
     this.code = code;
     this.channel = `room:${code}`;
+    this.rules = rules;
+    this.mode = rules.mode;
+    this.map = MAPS[rules.map];
+    this.teamKills = [0, 0];
     this.players = new Map();
     this.spawns = new SpawnManager();
     this.state = 'playing';
-    this.matchEndsAt = Date.now() + MATCH.timeLimitMs;
+    this.matchEndsAt = Date.now() + rules.timeLimitMs;
     this.restartAt = 0;
     this.lastSnapAt = 0;
     this.acc = 0;
     this.lastTick = Date.now();
     this.colorCounter = 0;
     this.timer = null;
-    this.packs = HEALTH_PACKS.map(() => ({ active: true, at: 0 }));
+    this.packs = this.map.packs.map(() => ({ active: true, at: 0 }));
+    this.grenades = [];
+    this.gid = 0;
+    this.votes = new Map();
+    this.kicked = new Map(); // ip -> banned until
+    for (let i = 0; i < rules.bots; i++) this.addBot();
   }
 
   rec(p, field) { if (this.accounts && p.userLower) this.accounts.bump(p.userLower, field); }
@@ -58,9 +87,11 @@ export class GameRoom {
     else if (this.state === 'over' && now >= this.restartAt) this.startMatch(now);
 
     for (const pk of this.packs) if (!pk.active && now >= pk.at) pk.active = true;
+    const humans = this.hasHumans();
 
     for (const p of this.players.values()) {
       if (p.away) { p.queue.length = 0; continue; }
+      if (p.bot && humans && p.alive) p.brain.think(now);
       if (p.reloadingUntil && now >= p.reloadingUntil) {
         p.ammo = p.weapon.mag;
         p.reloadingUntil = 0;
@@ -72,30 +103,15 @@ export class GameRoom {
           let n = 0;
           while (p.queue.length && p.bank >= 1 && n < 3) {
             const inp = p.queue.shift();
-            stepPlayer(p.state, inp, DT);
+            stepPlayer(p.state, inp, DT, this.map);
             p.seq = inp.seq;
             p.bank -= 1;
             n++;
           }
-          // health regeneration after a few seconds without damage
           if (p.hp < PLAYER.maxHealth && now - p.lastDamageAt > REGEN.delayMs) {
             p.hp = Math.min(PLAYER.maxHealth, p.hp + REGEN.perSec * DT);
           }
-          // health pack pickup
-          if (p.hp < PLAYER.maxHealth) {
-            for (let i = 0; i < HEALTH_PACKS.length; i++) {
-              const pk = this.packs[i];
-              if (!pk.active) continue;
-              const [px, pz] = HEALTH_PACKS[i];
-              if (Math.abs(p.state.x - px) < PACK.radius && Math.abs(p.state.z - pz) < PACK.radius && p.state.y < 1.3) {
-                p.hp = Math.min(PLAYER.maxHealth, p.hp + PACK.heal);
-                pk.active = false;
-                pk.at = now + PACK.respawnMs;
-                this.toPlayer(p, 'healed', { hp: Math.ceil(p.hp), i });
-                break;
-              }
-            }
-          }
+          if (p.hp < PLAYER.maxHealth) this.tryPickup(p, now);
         } else p.queue.length = 0;
         p.history.push({ t: now, x: p.state.x, y: p.state.y, z: p.state.z, c: p.state.stance, yw: p.state.yaw });
         while (p.history.length && p.history[0].t < now - 1000) p.history.shift();
@@ -105,13 +121,34 @@ export class GameRoom {
       }
     }
 
+    if (this.state === 'playing') this.stepGrenades(now);
+
     if (now - this.lastSnapAt >= 1000 / SNAPSHOT_RATE - 2) {
       this.lastSnapAt = now;
       if (this.players.size) this.snapshot(now);
     }
   }
 
+  tryPickup(p, now) {
+    const list = this.map.packs;
+    for (let i = 0; i < list.length; i++) {
+      const pk = this.packs[i];
+      if (!pk.active) continue;
+      const [px, pz] = list[i];
+      if (Math.abs(p.state.x - px) < PACK.radius && Math.abs(p.state.z - pz) < PACK.radius && p.state.y < 1.3) {
+        p.hp = Math.min(PLAYER.maxHealth, p.hp + PACK.heal);
+        pk.active = false;
+        pk.at = now + PACK.respawnMs;
+        this.toPlayer(p, 'healed', { hp: Math.ceil(p.hp), i });
+        break;
+      }
+    }
+  }
+
   // ---- players ----
+  hasHumans() { for (const p of this.players.values()) if (!p.bot && !p.away) return true; return false; }
+  humanCount() { let n = 0; for (const p of this.players.values()) if (!p.bot) n++; return n; }
+
   uniqueName(name) {
     const taken = new Set([...this.players.values()].map((p) => p.name.toLowerCase()));
     let n = name;
@@ -128,28 +165,70 @@ export class GameRoom {
     return c[0] < c[1] ? 0 : 1;
   }
 
-  addPlayer(socketId, name, prefTeam) {
+  hasSlot() {
+    if (this.players.size < this.rules.maxPlayers) return true;
+    for (const p of this.players.values()) if (p.bot) return true;
+    return false;
+  }
+
+  resetMatchState(now) {
+    this.state = 'playing';
+    this.matchEndsAt = now + this.rules.timeLimitMs;
+    this.packs.forEach((pk) => { pk.active = true; });
+    this.teamKills = [0, 0];
+    this.grenades.length = 0;
+    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; this.respawn(p, now, true); }
+  }
+
+  addPlayer(socketId, name, prefTeam, skin) {
     const now = Date.now();
-    if (this.players.size === 0) {
-      this.state = 'playing';
-      this.matchEndsAt = now + MATCH.timeLimitMs;
-      this.packs.forEach((pk) => { pk.active = true; });
-      this.teamKills = [0, 0];
+    if (this.players.size >= this.rules.maxPlayers) {
+      const bot = [...this.players.values()].find((p) => p.bot);
+      if (bot) this.removePlayer(bot); // humans take a bot's slot
     }
+    if (!this.hasHumans()) this.resetMatchState(now); // a room with only bots starts fresh when the first player arrives
     const team = this.mode === 'tdm' ? this.assignTeam(prefTeam) : -1;
-    const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), team >= 0 ? team : this.colorCounter++ % 8);
+    const sk = skin || { c: 0, h: 0 };
+    const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), team >= 0 ? team : sk.c);
     p.team = team;
+    p.skin = sk;
     this.players.set(p.id, p);
     this.respawn(p, now, true);
+    this.ensureHost();
+    return p;
+  }
+
+  addBot() {
+    const now = Date.now();
+    const base = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
+    const team = this.mode === 'tdm' ? this.assignTeam(null) : -1;
+    const skin = { c: Math.floor(Math.random() * 8), h: Math.floor(Math.random() * 4) };
+    const p = new Player(randomUUID().slice(0, 8), null, this.uniqueName(`BOT_${base}`), team >= 0 ? team : skin.c);
+    p.team = team; p.skin = skin; p.bot = true;
+    this.players.set(p.id, p);
+    this.respawn(p, now, true);
+    p.brain = new Bot(this, p);
+    p.brain.yaw = p.state.yaw;
+    this.io.to(this.channel).emit('playerJoined', p.pub());
     return p;
   }
 
   removePlayer(p) {
     clearTimeout(p.awayTimer);
     if (!this.players.delete(p.id)) return;
+    this.votes.delete(p.id);
     this.io.to(this.channel).emit('playerLeft', { id: p.id, name: p.name });
+    this.ensureHost();
     this.broadcastScores();
     this.broadcastLobby();
+  }
+
+  ensureHost() {
+    const humans = [...this.players.values()].filter((p) => !p.bot);
+    if (humans.some((p) => p.isHost && !p.away)) return;
+    humans.forEach((p) => { p.isHost = false; });
+    const next = humans.find((p) => !p.away);
+    if (next) { next.isHost = true; this.sys(next, 'You are the room host. Use /kick NAME to remove a player.'); }
   }
 
   // Socket dropped: keep the player (invulnerable, frozen) so the client can resume.
@@ -161,6 +240,7 @@ export class GameRoom {
     p.protectedUntil = Number.MAX_SAFE_INTEGER;
     clearTimeout(p.awayTimer);
     p.awayTimer = setTimeout(() => this.removePlayer(p), MATCH.awayMs);
+    this.ensureHost();
   }
   resume(p, socketId, now) {
     clearTimeout(p.awayTimer);
@@ -177,12 +257,14 @@ export class GameRoom {
   }
 
   respawn(p, now, silent = false) {
-    const sp = this.spawns.pick(this.players, p, now);
+    const sp = this.spawns.pick(this.players, p, now, this.map);
     p.state = createState(sp.x, sp.y, sp.z, sp.yaw, 0);
     p.hp = PLAYER.maxHealth;
     p.alive = true;
     for (const w of Object.values(WEAPONS)) p.mags[w.id] = w.mag;
+    if (p.bot) p.weapon = WEAPONS[['ar', 'smg', 'sg'][Math.floor(Math.random() * 3)]];
     p.ammo = p.mags[p.weapon.id];
+    p.grenades = 2;
     p.reloadingUntil = 0;
     p.respawnAt = 0;
     p.lastDamageAt = 0;
@@ -190,8 +272,9 @@ export class GameRoom {
     p.queue.length = 0;
     p.bank = 5;
     p.history.length = 0;
+    if (p.brain) { p.brain.yaw = sp.yaw; p.brain.pitch = 0; p.brain.target = null; p.brain.wp = null; }
     if (!silent) {
-      this.toPlayer(p, 'respawn', { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, hp: p.hp, ammo: p.ammo, mags: p.mags, weapon: p.weapon.id });
+      this.toPlayer(p, 'respawn', { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, hp: p.hp, ammo: p.ammo, mags: p.mags, weapon: p.weapon.id, g: p.grenades, map: this.map.id });
     }
     return sp;
   }
@@ -199,6 +282,7 @@ export class GameRoom {
   toPlayer(p, evt, data) {
     if (p.socketId) this.io.to(p.socketId).emit(evt, data);
   }
+  sys(p, m) { this.toPlayer(p, 'sys', { m }); }
 
   // ---- combat ----
   handleShoot(p, data) {
@@ -218,6 +302,7 @@ export class GameRoom {
     const eye = eyeOf(st);
     const o = [eye.x, eye.y, eye.z];
     const T = clamp(num(data.t, now - 100), now - 350, now);
+    const boost = now < p.boostUntil ? 1.3 : 1;
 
     const ends = [];
     const kinds = [];
@@ -227,37 +312,24 @@ export class GameRoom {
       const pitch = clamp(basePitch + (Math.random() - 0.5) * spread, -1.55, 1.55);
       const cp = Math.cos(pitch);
       const d = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
-      const hit = hitscan(o, d, p, this.players, T, w.range);
+      const hit = hitscan(o, d, p, this.players, T, w.range, this.map);
       ends.push([r2(o[0] + d[0] * hit.t), r2(o[1] + d[1] * hit.t), r2(o[2] + d[2] * hit.t)]);
       if (hit.player) {
         kinds.push(1);
         const e = hits.get(hit.player) || { dmg: 0, head: false };
-        e.dmg += w.damage * (hit.head ? w.headMult : 1);
+        e.dmg += w.damage * (hit.head ? w.headMult : 1) * boost;
         e.head = e.head || hit.head;
         hits.set(hit.player, e);
       } else kinds.push(hit.t < w.range - 0.01 ? 2 : 0);
     }
-    this.io.to(this.channel).except(p.socketId).emit('shot', { id: p.id, w: w.id, es: ends, ks: kinds });
+    const op = this.io.to(this.channel);
+    (p.socketId ? op.except(p.socketId) : op).emit('shot', { id: p.id, w: w.id, es: ends, ks: kinds });
 
     for (const [vic, info] of hits) {
       if (now >= vic.protectedUntil && vic.alive) this.damage(p, vic, Math.round(info.dmg), info.head, now);
     }
     this.sendAmmo(p, now);
     if (p.ammo === 0) this.startReload(p, now);
-  }
-
-  handleChat(p, data) {
-    let text;
-    let voice = 0;
-    if (Number.isInteger(data.v) && VOICE_LINES[data.v]) { text = VOICE_LINES[data.v]; voice = 1; }
-    else {
-      text = String(data.m ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
-      if (!text) return;
-    }
-    const team = !!data.team && this.mode === 'tdm' && p.team >= 0;
-    const msg = { id: p.id, n: p.name, t: p.team, m: text, tm: team ? 1 : 0, v: voice };
-    if (team) { for (const q of this.players.values()) if (q.team === p.team && !q.away) this.toPlayer(q, 'chat', msg); }
-    else this.io.to(this.channel).emit('chat', msg);
   }
 
   handleSwitch(p, id) {
@@ -283,34 +355,182 @@ export class GameRoom {
   }
 
   sendAmmo(p, now) {
-    this.toPlayer(p, 'ammo', { w: p.weapon.id, a: p.ammo, r: Math.max(0, p.reloadingUntil - now) });
+    this.toPlayer(p, 'ammo', { w: p.weapon.id, a: p.ammo, r: Math.max(0, p.reloadingUntil - now), g: p.grenades });
   }
 
-  damage(att, vic, dmg, head, now) {
+  // ---- grenades ----
+  handleGrenade(p, data) {
+    const now = Date.now();
+    if (this.state !== 'playing' || !p.alive || p.away || p.grenades <= 0 || now < p.nextNadeAt) return;
+    const st = p.state;
+    const yaw = num(data.yaw, st.yaw), pitch = clamp(num(data.pitch, st.pitch), -1.4, 1.4);
+    const cp = Math.cos(pitch);
+    const d = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
+    const eye = eyeOf(st);
+    p.grenades--;
+    p.nextNadeAt = now + 900;
+    this.grenades.push({
+      id: ++this.gid, owner: p, t: 0,
+      x: eye.x + d[0] * 0.5, y: eye.y + d[1] * 0.5 - 0.1, z: eye.z + d[2] * 0.5,
+      vx: d[0] * 15 + st.vx * 0.5, vy: d[1] * 15 + 3, vz: d[2] * 15 + st.vz * 0.5,
+    });
+    this.sendAmmo(p, now);
+  }
+
+  gHit(g) {
+    const r = NADE.r;
+    for (const b of this.map.colliders) {
+      if (g.x + r > b.minX && g.x - r < b.maxX && g.y + r > b.minY && g.y - r < b.maxY && g.z + r > b.minZ && g.z - r < b.maxZ) return b;
+    }
+    return null;
+  }
+
+  stepGrenades(now) {
+    const r = NADE.r;
+    for (let i = this.grenades.length - 1; i >= 0; i--) {
+      const g = this.grenades[i];
+      g.t += DT;
+      g.vy -= NADE.gravity * DT;
+      g.x += g.vx * DT; if (this.gHit(g)) { g.x -= g.vx * DT; g.vx *= -0.45; g.vz *= 0.8; }
+      g.z += g.vz * DT; if (this.gHit(g)) { g.z -= g.vz * DT; g.vz *= -0.45; g.vx *= 0.8; }
+      g.y += g.vy * DT;
+      if (this.gHit(g)) { g.y -= g.vy * DT; g.vy *= -0.4; g.vx *= 0.9; g.vz *= 0.9; if (Math.abs(g.vy) < 1.2) g.vy = 0; }
+      if (g.y <= r) {
+        g.y = r;
+        g.vy = Math.abs(g.vy) > 1.5 ? -g.vy * 0.4 : 0;
+        g.vx *= 0.9; g.vz *= 0.9;
+      }
+      const lim = this.map.half - r;
+      if (Math.abs(g.x) > lim) { g.x = Math.sign(g.x) * lim; g.vx *= -0.4; }
+      if (Math.abs(g.z) > lim) { g.z = Math.sign(g.z) * lim; g.vz *= -0.4; }
+      if (g.t >= NADE.fuse) { this.grenades.splice(i, 1); this.explode(g, now); }
+    }
+  }
+
+  explode(g, now) {
+    this.io.to(this.channel).emit('boom', { x: r2(g.x), y: r2(g.y), z: r2(g.z) });
+    for (const v of this.players.values()) {
+      if (!v.alive || v.away || now < v.protectedUntil) continue;
+      if (this.mode === 'tdm' && v !== g.owner && v.team === g.owner.team) continue;
+      const cy = v.state.y + (v.state.stance === 0 ? 0.9 : v.state.stance === 1 ? 0.6 : 0.3);
+      const dx = v.state.x - g.x, dy = cy - g.y, dz = v.state.z - g.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > NADE.radius) continue;
+      if (dist > 0.3 && rayWorld(this.map, g.x, g.y, g.z, dx / dist, dy / dist, dz / dist, dist) < dist - 0.2) continue; // cover blocks the blast
+      const falloff = Math.pow(1 - dist / NADE.radius, 1.2);
+      const dmg = Math.round(NADE.damage * falloff * (v === g.owner ? 0.5 : 1));
+      if (dmg > 0) this.damage(g.owner, v, dmg, false, now, 'FRAG');
+    }
+  }
+
+  damage(att, vic, dmg, head, now, tag) {
     vic.hp = Math.max(0, vic.hp - dmg);
     vic.lastDamageAt = now;
     this.toPlayer(att, 'hit', { d: dmg, h: head ? 1 : 0, k: vic.hp <= 0 ? 1 : 0 });
     this.toPlayer(vic, 'damaged', { hp: Math.ceil(vic.hp), f: [r2(att.state.x), r2(att.state.z)] });
-    if (vic.hp <= 0) this.kill(att, vic, head, now);
+    if (vic.hp <= 0) this.kill(att, vic, head, now, tag);
   }
 
-  kill(att, vic, head, now) {
+  kill(att, vic, head, now, tag) {
     vic.alive = false;
     vic.deaths++;
+    vic.streak = 0;
     vic.respawnAt = now + MATCH.respawnMs;
     vic.queue.length = 0;
     vic.history.length = 0;
     vic.reloadingUntil = 0;
-    if (att !== vic) { att.kills++; this.rec(att, 'kills'); if (head) this.rec(att, 'headshots'); }
+    if (att !== vic) {
+      att.kills++; att.streak++;
+      this.rec(att, 'kills'); if (head) this.rec(att, 'headshots');
+    }
     this.rec(vic, 'deaths');
     if (this.mode === 'tdm' && att !== vic && att.team >= 0) this.teamKills[att.team]++;
     this.io.to(this.channel).emit('kill', {
-      k: att.id, kn: att.name, kt: att.team, v: vic.id, vn: vic.name, vt: vic.team, w: att.weapon.tag, hs: head ? 1 : 0,
+      k: att.id, kn: att.name, kt: att.team, v: vic.id, vn: vic.name, vt: vic.team, w: tag || att.weapon.tag, hs: head ? 1 : 0,
     });
     this.toPlayer(vic, 'died', { by: att.id, bn: att.name, ms: MATCH.respawnMs });
+    if (att !== vic) this.checkStreak(att, now);
     this.broadcastScores();
-    if (this.mode === 'tdm') { if (this.teamKills[att.team] >= MATCH.teamKillLimit) this.endMatch(now); }
-    else if (att.kills >= MATCH.killLimit) this.endMatch(now, att);
+    if (this.mode === 'tdm') { if (att.team >= 0 && this.teamKills[att.team] >= this.rules.killLimit) this.endMatch(now); }
+    else if (att.kills >= this.rules.killLimit) this.endMatch(now, att);
+  }
+
+  // 3 kills: UAV (radar shows enemies 15s) · 5: resupply (full health, ammo, 3 grenades) · 8: overdrive (+30% damage 15s)
+  checkStreak(att, now) {
+    const n = att.streak;
+    if (n === 3) this.toPlayer(att, 'streak', { kind: 'uav', ms: 15000, n });
+    else if (n === 5) {
+      att.hp = PLAYER.maxHealth;
+      for (const w of Object.values(WEAPONS)) att.mags[w.id] = w.mag;
+      att.ammo = att.mags[att.weapon.id];
+      att.reloadingUntil = 0;
+      att.grenades = 3;
+      this.toPlayer(att, 'streak', { kind: 'resupply', n });
+      this.sendAmmo(att, now);
+    } else if (n === 8) {
+      att.boostUntil = now + 15000;
+      this.toPlayer(att, 'streak', { kind: 'boost', ms: 15000, n });
+    }
+    if (n === 3 || n === 5 || n === 8 || (n > 8 && n % 5 === 0)) this.io.to(this.channel).emit('streakInfo', { n: att.name, k: n });
+  }
+
+  // ---- chat / moderation ----
+  handleChat(p, data) {
+    let text;
+    let voice = 0;
+    if (Number.isInteger(data.v) && VOICE_LINES[data.v]) { text = VOICE_LINES[data.v]; voice = 1; }
+    else {
+      text = String(data.m ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      text = text.replace(BAD_WORDS, (m) => '*'.repeat(m.length));
+      if (!text) return;
+    }
+    const team = !!data.team && this.mode === 'tdm' && p.team >= 0;
+    const msg = { id: p.id, n: p.name, t: p.team, m: text, tm: team ? 1 : 0, v: voice };
+    if (team) { for (const q of this.players.values()) if (q.team === p.team && !q.away) this.toPlayer(q, 'chat', msg); }
+    else this.io.to(this.channel).emit('chat', msg);
+  }
+
+  handleCmd(p, data) {
+    const name = String(data.name || '').trim().toLowerCase();
+    const target = [...this.players.values()].find((q) => !q.bot && q !== p && q.name.toLowerCase() === name);
+    if (!target) return this.sys(p, 'Player not found.');
+    if (data.c === 'report') {
+      target.reports.add(p.id);
+      this.sys(p, `Reported ${target.name}. Thank you.`);
+      console.warn(`[report] ${p.name} reported ${target.name} in room ${this.code}`);
+      const need = Math.max(2, Math.ceil((this.humanCount() - 1) / 2));
+      if (target.reports.size >= need) this.kick(target, 'removed by player reports');
+    } else if (data.c === 'kick') {
+      if (!p.isHost) return this.sys(p, 'Only the room host can kick players.');
+      this.kick(target, 'kicked by the host');
+    }
+  }
+
+  kick(target, reason) {
+    if (target.ip) this.kicked.set(target.ip, Date.now() + 5 * 60000);
+    this.toPlayer(target, 'kicked', { reason });
+    const s = target.socketId && this.io.sockets.sockets.get(target.socketId);
+    if (s) { s.leave(this.channel); s.data.room = null; s.data.player = null; }
+    this.removePlayer(target);
+    this.io.to(this.channel).emit('sys', { m: `${target.name} was ${reason}.` });
+  }
+  isBanned(ip) {
+    const until = this.kicked.get(ip);
+    if (!until) return false;
+    if (Date.now() > until) { this.kicked.delete(ip); return false; }
+    return true;
+  }
+
+  // ---- map vote ----
+  handleVote(p, mapId) {
+    if (this.state !== 'over' || !MAPS[mapId]) return;
+    this.votes.set(p.id, mapId);
+    this.io.to(this.channel).emit('votes', this.voteTally());
+  }
+  voteTally() {
+    const t = Object.fromEntries(MAP_IDS.map((m) => [m, 0]));
+    for (const v of this.votes.values()) t[v]++;
+    return t;
   }
 
   // ---- match ----
@@ -324,6 +544,7 @@ export class GameRoom {
     if (this.state !== 'playing') return;
     this.state = 'over';
     this.restartAt = now + MATCH.restartMs;
+    this.votes.clear();
     const board = this.sorted();
     let w;
     if (this.mode === 'tdm') {
@@ -339,18 +560,28 @@ export class GameRoom {
       const won = this.mode === 'tdm' ? w.team >= 0 && p.team === w.team : w && w.id === p.id;
       if (won) this.rec(p, 'wins');
     }
-    this.io.to(this.channel).emit('match', { s: 'over', w, board, tk: this.teamKills, mode: this.mode, restartIn: MATCH.restartMs });
+    this.io.to(this.channel).emit('match', { s: 'over', w, board, tk: this.teamKills, mode: this.mode, maps: MAP_IDS, map: this.map.id, restartIn: MATCH.restartMs });
     this.broadcastLobby();
   }
 
   startMatch(now) {
+    // apply the map vote (ties broken randomly); no votes = same map
+    const tally = this.voteTally();
+    const top = Math.max(...Object.values(tally));
+    if (top > 0) {
+      const winners = Object.keys(tally).filter((m) => tally[m] === top);
+      const next = MAPS[winners[Math.floor(Math.random() * winners.length)]];
+      if (next !== this.map) { this.map = next; this.packs = next.packs.map(() => ({ active: true, at: 0 })); }
+    }
+    this.votes.clear();
     this.state = 'playing';
-    this.matchEndsAt = now + MATCH.timeLimitMs;
+    this.matchEndsAt = now + this.rules.timeLimitMs;
     this.packs.forEach((pk) => { pk.active = true; });
     this.teamKills = [0, 0];
-    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; }
+    this.grenades.length = 0;
+    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.boostUntil = 0; }
     for (const p of this.players.values()) this.respawn(p, now);
-    this.io.to(this.channel).emit('match', { s: 'playing', tl: MATCH.timeLimitMs });
+    this.io.to(this.channel).emit('match', { s: 'playing', tl: this.rules.timeLimitMs, map: this.map.id });
     this.broadcastScores();
     this.broadcastLobby();
   }
@@ -362,11 +593,15 @@ export class GameRoom {
     return {
       code: this.code,
       count: this.players.size,
-      max: MATCH.maxPlayers,
+      max: this.rules.maxPlayers,
       state: this.state,
       tl: Math.max(0, this.matchEndsAt - Date.now()),
       mode: this.mode,
-      killLimit: this.mode === 'tdm' ? MATCH.teamKillLimit : MATCH.killLimit,
+      map: this.map.id,
+      mapName: this.map.name,
+      killLimit: this.rules.killLimit,
+      timeMin: Math.round(this.rules.timeLimitMs / 60000),
+      bots: this.rules.bots,
       tk: this.teamKills,
       names: [...this.players.values()].map((p) => ({ n: p.name, k: p.kills, t: p.team })),
     };
@@ -395,6 +630,7 @@ export class GameRoom {
       m: { s: this.state, tl: Math.max(0, this.matchEndsAt - now) },
       pk,
       tk: this.teamKills,
+      gr: this.grenades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z)]),
       p: arr,
     });
   }

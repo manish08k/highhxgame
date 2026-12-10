@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DT, STANCE } from '../../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER } from '../../shared/weapons.js';
 import { VOICE_LINES } from '../../shared/chat.js';
-import { rayWorld } from '../../shared/map.js';
+import { getMap, rayWorld } from '../../shared/maps.js';
 import { eyeOf } from '../../shared/movement.js';
 import { INTERP_DELAY_MS } from '../config.js';
 import { buildWorld } from '../world/MapBuilder.js';
@@ -36,6 +36,10 @@ export class Game {
     this.eyeOff = { x: 0, y: STANCE[0].eye, z: 0 };
     this.tmpS = { x: 0, y: 0, z: 0, yaw: 0, stance: 0 }; this.eyeT = { x: 0, y: 0, z: 0 };
     this.mode = 'ffa'; this.team = -1;
+    this.nades = 2; this.nadeMeshes = new Map(); this.uavUntil = 0;
+    this.specId = null; this.specHiddenId = null; this.specCycleAt = 0;
+    this.muted = new Set(JSON.parse(localStorage.getItem('hx_muted') || '[]'));
+    this.low = false;
     this.v1 = new THREE.Vector3(); this.v2 = new THREE.Vector3(); this.rp = { x: 0, y: 0, z: 0 };
   }
 
@@ -45,8 +49,10 @@ export class Game {
     this.code = res.code;
     this.token = res.token;
     this.mode = res.mode; this.team = res.team;
+    this.map = getMap(res.map);
+    this.nades = res.g;
     this.canvas = document.getElementById('game');
-    const low = localStorage.getItem('hx_quality') === 'low';
+    const low = (this.low = localStorage.getItem('hx_quality') === 'low');
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !low, powerPreference: 'high-performance' }));
     r.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 1.25));
     r.shadowMap.enabled = !low;
@@ -56,14 +62,14 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.05, 500);
     this.camera.rotation.order = 'YXZ';
-    this.world = buildWorld(this.scene);
+    this.world = buildWorld(this.scene, this.map);
     if (low) this.world.sun.castShadow = false;
     this.effects = new Effects(this.scene);
     this.remote = new RemotePlayers(this.scene);
     this.vm = new ViewModel();
-    this.local = new LocalPlayer();
+    this.local = new LocalPlayer(this.map);
     this.input = new Input(this.canvas);
-    this.minimap = new Minimap(document.getElementById('minimap'));
+    this.minimap = new Minimap(document.getElementById('minimap'), this.map);
     if (this.input.touch) {
       this.touch = new TouchControls(this.input, { chat: () => this.openChat(false), menu: () => this.input.unlock() });
     }
@@ -106,7 +112,7 @@ export class Game {
     this.ammoBy = { ...res.mags };
     this.setWeaponLocal(res.weapon);
     this.matchState = res.match.s;
-    ui.setKillLimit(this.mode === 'tdm' ? 30 : 20);
+    ui.setKillLimit(res.rules.killLimit);
     ui.setTeamScore(res.tk, this.mode === 'tdm');
     ui.setTimer(res.match.tl);
     ui.setScores(res.scores, this.me.id);
@@ -128,6 +134,85 @@ export class Game {
     this.vm.resize(w / h);
   }
 
+  setMap(id) {
+    if (!id || id === this.map.id) return;
+    this.world.dispose();
+    this.map = getMap(id);
+    this.world = buildWorld(this.scene, this.map);
+    if (this.low) this.world.sun.castShadow = false;
+    this.local.map = this.map;
+    this.minimap = new Minimap(document.getElementById('minimap'), this.map);
+    this.packMask = (1 << this.map.packs.length) - 1;
+    for (const m of this.nadeMeshes.values()) { this.scene.remove(m.mesh); }
+    this.nadeMeshes.clear();
+    this.ui.notice(`MAP: ${this.map.name.toUpperCase()}`);
+  }
+
+  localSys(m) { this.ui.addChat({ n: 'SYSTEM', m, t: -1, tm: 0, v: 0, sys: 1 }); }
+
+  command(text) {
+    const [cmd, ...rest] = text.slice(1).trim().split(/\s+/);
+    const name = rest.join(' ').trim();
+    switch ((cmd || '').toLowerCase()) {
+      case 'mute':
+        if (!name) return this.localSys(this.muted.size ? `Muted: ${[...this.muted].join(', ')}` : 'Nobody is muted. Use /mute NAME');
+        this.muted.add(name.toLowerCase());
+        localStorage.setItem('hx_muted', JSON.stringify([...this.muted]));
+        return this.localSys(`${name} is muted (chat + voice lines).`);
+      case 'unmute':
+        this.muted.delete(name.toLowerCase());
+        localStorage.setItem('hx_muted', JSON.stringify([...this.muted]));
+        return this.localSys(`${name} is unmuted.`);
+      case 'report': return name ? this.net.cmd('report', name) : this.localSys('Usage: /report NAME');
+      case 'kick': return name ? this.net.cmd('kick', name) : this.localSys('Usage: /kick NAME (room host only)');
+      default: return this.localSys('Commands: /mute NAME · /unmute NAME · /report NAME · /kick NAME (host)');
+    }
+  }
+
+  throwGrenade() {
+    if (!this.alive || this.matchState !== 'playing' || this.nades <= 0) return;
+    this.nades--;
+    this.net.grenade({ yaw: Math.round(this.yaw * 1e4) / 1e4, pitch: Math.round(this.pitch * 1e4) / 1e4 });
+    this.audio.switch();
+  }
+
+  updateGrenades(list) {
+    const seen = new Set();
+    for (const [id, x, y, z] of list || []) {
+      seen.add(id);
+      let g = this.nadeMeshes.get(id);
+      if (!g) {
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: 0x3b4a2f, roughness: 0.6, metalness: 0.3 }));
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        this.scene.add(mesh);
+        g = { mesh, target: new THREE.Vector3(x, y, z) };
+        this.nadeMeshes.set(id, g);
+      }
+      g.target.set(x, y, z);
+    }
+    for (const [id, g] of this.nadeMeshes) {
+      if (!seen.has(id)) { this.scene.remove(g.mesh); g.mesh.geometry.dispose(); g.mesh.material.dispose(); this.nadeMeshes.delete(id); }
+    }
+  }
+
+  onBoom(b) {
+    const pos = this.v2.set(b.x, b.y, b.z);
+    this.effects.explosion(pos);
+    const dist = pos.distanceTo(this.camera.position);
+    const dx = b.x - this.camera.position.x, dz = b.z - this.camera.position.z;
+    const pan = (dx * Math.cos(this.yaw) + dz * -Math.sin(this.yaw)) / (Math.hypot(dx, dz) || 1);
+    this.audio.boom({ gain: 1 / (1 + dist * 0.06), pan });
+    if (dist < 16) this.camKick = Math.min(0.14, this.camKick + 0.1 * (1 - dist / 16));
+  }
+
+  cycleSpec(dir) {
+    const list = this.remote.list().filter((r) => r.alive);
+    if (!list.length) return;
+    const i = list.findIndex((r) => r.id === this.specId);
+    this.specId = list[(i + dir + list.length) % list.length].id;
+  }
+
   // ---------- keyboard actions ----------
   onKey(code) {
     if (this.quickOpen) {
@@ -139,7 +224,9 @@ export class Game {
       }
       return;
     }
-    if (code === 'KeyR') this.requestReload();
+    if (!this.alive) { if (code === 'ArrowRight') this.cycleSpec(1); else if (code === 'ArrowLeft') this.cycleSpec(-1); }
+    if (code === 'KeyG') this.throwGrenade();
+    else if (code === 'KeyR') this.requestReload();
     else if (code.startsWith('Digit')) { const id = WEAPON_ORDER[Number(code.slice(5)) - 1]; if (id) this.switchTo(id); }
     else if (code === 'KeyZ') { if (this.alive) this.proneToggle = !this.proneToggle; }
     else if (code === 'KeyC' || code === 'Space') this.proneToggle = false; // crouch/jump gets you up from prone
@@ -164,7 +251,7 @@ export class Game {
     this.input.unlock();
     const finish = (text) => {
       this.chatOpen = false;
-      if (text && text.trim()) this.net.chat({ m: text, team });
+      if (text && text.trim()) { if (text.trim().startsWith('/')) this.command(text.trim()); else this.net.chat({ m: text, team }); }
       this.input.lock();
     };
     this.ui.openChat(team, finish, () => finish(''));
@@ -198,12 +285,25 @@ export class Game {
     });
     n.on('healed', (h) => { this.hp = h.hp; ui.setHealth(h.hp); ui.notice('+ HEALTH', 'kill'); this.audio.pickup(); });
     n.on('chat', (m) => {
+      if (this.muted.has(String(m.n).toLowerCase())) return;
       ui.addChat(m);
       if (m.v && m.id !== id) this.speak(m.m);
     });
+    n.on('sys', (s) => this.localSys(s.m));
+    n.on('boom', (b) => this.onBoom(b));
+    n.on('streak', (s) => {
+      const label = { uav: 'UAV ONLINE — ENEMIES ON RADAR', resupply: 'RESUPPLY — FULL HEALTH & AMMO', boost: 'OVERDRIVE — +30% DAMAGE' }[s.kind];
+      ui.notice(label, 'kill');
+      this.audio.kill();
+      if (s.kind === 'uav') this.uavUntil = performance.now() + s.ms;
+    });
+    n.on('streakInfo', (s) => ui.feedInfo(`${s.n} is on a ${s.k} kill streak!`));
+    n.on('votes', (t) => ui.setVotes(t));
+    n.on('kicked', (k) => { this.running = false; alert(`You were ${k.reason}.`); location.href = location.pathname; });
     n.on('died', (d) => this.onDied(d));
     n.on('respawn', (r) => this.onRespawn(r));
     n.on('ammo', (a) => {
+      if (a.g !== undefined) this.nades = a.g;
       this.ammoBy[a.w] = a.a;
       if (a.w !== this.weaponId) return;
       this.ammo = a.a;
@@ -221,10 +321,11 @@ export class Game {
       if (m.s === 'over') {
         this.matchState = 'over';
         this.input.mouseDown = false;
-        ui.showGameOver(m, id);
+        ui.showGameOver(m, id, (mapId) => this.net.vote(mapId));
         this.audio.matchEnd();
       } else {
         this.matchState = 'playing';
+        this.setMap(m.map);
         ui.hideGameOver();
         ui.notice('MATCH START');
         this.audio.matchStart();
@@ -243,6 +344,8 @@ export class Game {
   }
 
   onResumed(r) {
+    this.setMap(r.map);
+    this.nades = r.g;
     for (const pid of [...this.remote.map.keys()]) if (!r.players.find((p) => p.id === pid)) this.remote.remove(pid);
     for (const p of r.players) this.remote.add(p);
     this.alive = r.alive;
@@ -269,6 +372,7 @@ export class Game {
     if (s.m.s !== this.matchState && s.m.s === 'playing') this.matchState = 'playing';
     this.ui.setTimer(s.m.tl);
     this.packMask = s.pk;
+    this.updateGrenades(s.gr);
     this.world.packs.forEach((g, i) => { g.userData.box.visible = !!((s.pk >> i) & 1); });
     if (this.mode === 'tdm') this.ui.setTeamScore(s.tk, true);
     for (const e of s.p) {
@@ -302,6 +406,7 @@ export class Game {
   onDied(d) {
     this.alive = false;
     this.killerId = d.by;
+    this.specId = d.by;
     this.deathPos.set(this.local.state.x, this.local.state.y, this.local.state.z);
     this.deathAt = performance.now();
     this.reloading = false;
@@ -313,6 +418,10 @@ export class Game {
   }
 
   onRespawn(r) {
+    this.setMap(r.map);
+    this.nades = r.g;
+    if (this.specHiddenId) { this.remote.setHidden(this.specHiddenId, false); this.specHiddenId = null; }
+    this.ui.setSpec('', false);
     this.local.spawn(r);
     this.yaw = r.yaw; this.pitch = 0;
     this.alive = true; this.hp = r.hp; this.reloading = false; this.proneToggle = false;
@@ -366,6 +475,7 @@ export class Game {
   }
 
   handleFire(now) {
+    if (!this.alive && this.input.mouseDown && now > this.specCycleAt) { this.specCycleAt = now + 400; this.cycleSpec(1); }
     if (!this.alive || this.matchState !== 'playing' || !this.input.locked) return;
     if (this.reloading && now > this.reloadEnd + 800) this.reloading = false;
     if (!this.input.mouseDown || this.reloading || now < this.nextShotAt) return;
@@ -394,7 +504,7 @@ export class Game {
       const cp = Math.cos(pp);
       const dx = -Math.sin(yy) * cp, dy = Math.sin(pp), dz = -Math.cos(yy) * cp;
       const ox = st.x + this.eyeOff.x, oy = st.y + this.eyeOff.y, oz = st.z + this.eyeOff.z;
-      const t = rayWorld(ox, oy, oz, dx, dy, dz, maxT);
+      const t = rayWorld(this.map, ox, oy, oz, dx, dy, dz, maxT);
       const end = this.v2.set(ox + dx * t, oy + dy * t, oz + dz * t);
       this.effects.tracer(this.v1, end);
       if (t < maxT - 0.1) this.effects.impact(end, 'spark');
@@ -413,10 +523,21 @@ export class Game {
       cam.position.set(s.x + this.eyeOff.x, s.y + this.eyeOff.y, s.z + this.eyeOff.z);
       cam.rotation.set(this.pitch + this.camKick, this.yaw, 0);
     } else {
-      const t = (now - this.deathAt) / 1000;
-      cam.position.set(this.deathPos.x, this.deathPos.y + 0.6 + Math.min(1.4, t * 0.6), this.deathPos.z);
-      const kp = this.remote.getPos(this.killerId);
-      if (kp) cam.lookAt(kp.x, kp.y + 1.4, kp.z);
+      const alive = this.remote.list().filter((r) => r.alive);
+      let tgt = alive.find((r) => r.id === this.specId);
+      if (!tgt && alive.length) { tgt = alive.find((r) => r.id === this.killerId) || alive[0]; this.specId = tgt.id; }
+      const v = tgt && this.remote.getView(tgt.id);
+      if (v) {
+        if (this.specHiddenId !== tgt.id) { if (this.specHiddenId) this.remote.setHidden(this.specHiddenId, false); this.remote.setHidden(tgt.id, true); this.specHiddenId = tgt.id; }
+        cam.position.set(v.x, v.y + STANCE[v.c].eye, v.z);
+        cam.rotation.set(v.pitch, v.yaw, 0);
+        const who = this.remote.map.get(tgt.id);
+        this.ui.setSpec(who ? who.info.name : '', true);
+      } else {
+        const t = (now - this.deathAt) / 1000;
+        cam.position.set(this.deathPos.x, this.deathPos.y + 0.6 + Math.min(1.4, t * 0.6), this.deathPos.z);
+        this.ui.setSpec('', false);
+      }
     }
     this.camKick += (0 - this.camKick) * Math.min(1, dt * 10);
     const fov = this.ads ? this.weapon.adsFov : this.baseFov + (this.sprinting ? 6 : 0);
@@ -454,6 +575,8 @@ export class Game {
       g.userData.box.position.y = 0.9 + Math.sin(nowMs / 400 + i) * 0.08;
     });
 
+    for (const g of this.nadeMeshes.values()) g.mesh.position.lerp(g.target, Math.min(1, dt * 18));
+    this.ui.setNades(this.nades);
     const mdx = this.input.dx, mdy = this.input.dy;
     this.input.dx = this.input.dy = 0;
     const reloadT = this.reloading ? 1 - (this.reloadEnd - nowMs) / this.weapon.reloadMs : 0;
@@ -481,7 +604,7 @@ export class Game {
 
     if (this.frameN++ % 3 === 0) {
       const remotes = this.remote.list().map((r) => ({ ...r, spotted: (this.spotted.get(r.id) || 0) > nowMs }));
-      this.minimap.draw({ x: this.camera.position.x, z: this.camera.position.z, yaw: this.alive ? this.yaw : this.camera.rotation.y, remotes, packs: this.packMask, mode: this.mode, team: this.team });
+      this.minimap.draw({ x: this.camera.position.x, z: this.camera.position.z, yaw: this.alive ? this.yaw : this.camera.rotation.y, remotes, packs: this.packMask, mode: this.mode, team: this.team, uav: this.uavUntil > nowMs });
     }
 
     const r = this.renderer;

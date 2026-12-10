@@ -17,6 +17,16 @@ WASD move · Shift sprint · Space jump · LMB fire · **RMB aim / scope** · R 
 **C crouch** (Shift+C while sprinting = slide) · **Z prone** · Enter/T chat · Y team chat · B quick messages · Tab scoreboard · Esc pause
 Phones/tablets get on-screen touch controls automatically.
 
+## Rooms, bots, maps
+Create a room with: mode (FFA / Team Deathmatch), map (The Yard / Warehouse 7 / random), max players (2-16, e.g. 8 = 4v4),
+kill limit, time limit and 0-7 bots. After each match players vote for the next map.
+Extras: grenades (G), killstreaks (3 = UAV radar, 5 = resupply, 8 = overdrive), kill cam + spectate after death (arrows / click),
+skins (colour + hat), chat moderation: `/mute NAME`, `/unmute NAME`, `/report NAME` (auto-removes after enough reports), `/kick NAME` (room host).
+
+## Always-on server
+Render free sleeps when idle. For lowest ping and no sleeping use a paid always-on instance in Singapore
+(`plan: starter` in render.yaml, ~$7/mo) or Fly.io (`fly launch --region sin`).
+
 ## Accounts & saved stats
 Optional. Register/login on the menu; kills, deaths, headshots, wins and matches are saved and a Top-10 leaderboard is shown.
 Set `AUTH_SECRET` (random string) and, for storage that survives restarts on free hosting, a free Upstash Redis:

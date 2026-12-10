@@ -32,8 +32,18 @@ export class Player {
     this.token = randomUUID();
     this.away = false;       // disconnected, waiting for resume
     this.awayTimer = null;
+    this.bot = false;
+    this.brain = null;
+    this.skin = { c: 0, h: 0 };
+    this.grenades = 2;
+    this.nextNadeAt = 0;
+    this.streak = 0;
+    this.boostUntil = 0;
+    this.reports = new Set();
+    this.isHost = false;
+    this.ip = '';
   }
   pub() {
-    return { id: this.id, name: this.name, color: this.color, t: this.team, k: this.kills, d: this.deaths };
+    return { id: this.id, name: this.name, color: this.color, t: this.team, skin: this.skin, bot: this.bot, k: this.kills, d: this.deaths };
   }
 }

@@ -28,6 +28,8 @@ export class Effects {
       spark: new THREE.MeshBasicMaterial({ color: 0xffc070 }),
       blood: new THREE.MeshBasicMaterial({ color: 0xaa1111 }),
     };
+    this.glow = makeGlowTexture();
+    this.blasts = [];
     this.light = new THREE.PointLight(0xffb060, 0, 9, 2);
     this.lightT = 0;
     scene.add(this.light);
@@ -57,6 +59,18 @@ export class Effects {
     }
   }
 
+  explosion(pos) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: 0xff9a3c, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+    sp.position.copy(pos);
+    sp.scale.setScalar(1.5);
+    this.scene.add(sp);
+    this.blasts.push({ sp, life: 0.4 });
+    for (let i = 0; i < 4; i++) this.impact(pos, 'spark');
+    this.light.position.copy(pos);
+    this.light.intensity = 60;
+    this.lightT = 0.18;
+  }
+
   muzzleLight(pos) {
     this.light.position.copy(pos);
     this.light.intensity = 10;
@@ -81,6 +95,13 @@ export class Effects {
       p.m.position.addScaledVector(p.v, dt);
       p.m.scale.setScalar(Math.max(0.01, p.life / 0.45));
       if (p.life <= 0) { this.scene.remove(p.m); this.parts.splice(i, 1); }
+    }
+    for (let i = this.blasts.length - 1; i >= 0; i--) {
+      const b = this.blasts[i];
+      b.life -= dt;
+      b.sp.scale.setScalar(1.5 + (0.4 - b.life) * 14);
+      b.sp.material.opacity = Math.max(0, b.life / 0.4);
+      if (b.life <= 0) { this.scene.remove(b.sp); b.sp.material.dispose(); this.blasts.splice(i, 1); }
     }
     if (this.lightT > 0) {
       this.lightT -= dt;

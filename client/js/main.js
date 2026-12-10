@@ -2,7 +2,7 @@ import { Network } from './net/Network.js';
 import { UI } from './ui/UI.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { Game } from './core/Game.js';
-import { SERVER_URL } from './config.js';
+import { SERVER_URL, PLAYER_COLORS } from './config.js';
 
 const ui = new UI();
 const audio = new AudioManager();
@@ -98,11 +98,42 @@ function enterLobby(r) {
   ui.screen('lobby');
 }
 
+function roomOptions() {
+  const o = { mode: $('modeSelect').value, map: $('optMap').value, maxPlayers: $('optPlayers').value, timeMin: $('optTime').value, bots: $('optBots').value };
+  if ($('optKills').value) o.killLimit = $('optKills').value; // blank = default for the mode
+  return o;
+}
+
+// ---------------- look (colour + hat) ----------------
+const HATS = ['HELMET', 'CAP', 'BEANIE', 'HOOD'];
+let skin = { c: 0, h: 0 };
+try { skin = { ...skin, ...JSON.parse(localStorage.getItem('hx_skin') || '{}') }; } catch (_) { /* ignore */ }
+function buildSkinPicker() {
+  const sw = $('swatches'), hats = $('hats');
+  sw.textContent = ''; hats.textContent = '';
+  PLAYER_COLORS.forEach((c, i) => {
+    const el = document.createElement('i');
+    el.style.background = `#${c.toString(16).padStart(6, '0')}`;
+    el.className = i === skin.c ? 'on' : '';
+    el.onclick = () => { skin.c = i; save(); };
+    sw.appendChild(el);
+  });
+  HATS.forEach((n, i) => {
+    const b = document.createElement('button');
+    b.className = `btn ghost${i === skin.h ? ' on' : ''}`;
+    b.textContent = n;
+    b.onclick = () => { skin.h = i; save(); };
+    hats.appendChild(b);
+  });
+  function save() { localStorage.setItem('hx_skin', JSON.stringify(skin)); buildSkinPicker(); }
+}
+buildSkinPicker();
+
 $('createBtn').onclick = async () => {
   if (!validName()) return;
   audio.init();
   $('createBtn').disabled = true;
-  try { enterLobby(await net.createRoom($('modeSelect').value)); }
+  try { enterLobby(await net.createRoom(roomOptions())); }
   catch (e) { alert(e.message); }
   $('createBtn').disabled = false;
 };
@@ -139,7 +170,7 @@ $('joinBtn').onclick = async () => {
   audio.init();
   $('joinBtn').disabled = true;
   try {
-    const res = await net.join(name, team, token);
+    const res = await net.join(name, team, token, skin);
     ui.screen(null);
     new Game({ net, ui, audio }).start(res);
   } catch (err) {

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { COLLIDERS, ARENA_HALF, PROPS, HEALTH_PACKS } from '../../shared/map.js';
 import { buildProp, buildHealthPack } from './Props.js';
 
 function canvasTex(size, draw) {
@@ -94,7 +93,9 @@ function scaleUV(geo, w, h, d, tile) {
   uv.needsUpdate = true;
 }
 
-export function buildWorld(scene) {
+export function buildWorld(scene, map) {
+  const root = new THREE.Group();
+  scene.add(root);
   const tex = makeTextures();
   const mat = (map, rough = 0.9) => new THREE.MeshStandardMaterial({ map, roughness: rough, metalness: 0.05 });
   const mats = {
@@ -114,10 +115,10 @@ export function buildWorld(scene) {
       fragmentShader: 'varying vec3 vP; uniform vec3 top; uniform vec3 hor; void main(){ float h=normalize(vP).y; float t=pow(clamp(h,0.0,1.0),0.55); gl_FragColor=vec4(mix(hor,top,t),1.0);\n#include <colorspace_fragment>\n}',
     })
   );
-  scene.add(sky);
+  root.add(sky);
 
   // Lights
-  scene.add(new THREE.HemisphereLight(0xaabbd6, 0x2a2a30, 1.1));
+  root.add(new THREE.HemisphereLight(0xaabbd6, 0x2a2a30, 1.1));
   const sun = new THREE.DirectionalLight(0xdfe8ff, 2.4);
   sun.position.set(-30, 50, 20);
   sun.castShadow = true;
@@ -125,21 +126,21 @@ export function buildWorld(scene) {
   const sc = sun.shadow.camera;
   sc.left = -58; sc.right = 58; sc.top = 58; sc.bottom = -58; sc.near = 1; sc.far = 140;
   sun.shadow.bias = -0.0006;
-  scene.add(sun);
+  root.add(sun);
 
   // Ground
-  tex.ground.repeat.set((ARENA_HALF * 2) / 4, (ARENA_HALF * 2) / 4);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(ARENA_HALF * 2 + 2, ARENA_HALF * 2 + 2), new THREE.MeshStandardMaterial({ map: tex.ground, roughness: 1 }));
+  tex.ground.repeat.set((map.half * 2) / 4, (map.half * 2) / 4);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.half * 2 + 2, map.half * 2 + 2), new THREE.MeshStandardMaterial({ map: tex.ground, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
-  scene.add(ground);
+  root.add(ground);
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: 0x20262c, roughness: 1 }));
   outer.rotation.x = -Math.PI / 2;
   outer.position.y = -0.02;
-  scene.add(outer);
+  root.add(outer);
 
   // Colliders -> meshes
-  COLLIDERS.forEach((b, i) => {
+  map.colliders.forEach((b, i) => {
     if (b.type === 'prop') return; // drawn by Props.js
     const w = b.maxX - b.minX, h = b.maxY - b.minY, d = b.maxZ - b.minZ;
     const geo = new THREE.BoxGeometry(w, h, d);
@@ -149,11 +150,18 @@ export function buildWorld(scene) {
     m.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
     m.castShadow = b.type !== 'boundary';
     m.receiveShadow = true;
-    scene.add(m);
+    root.add(m);
   });
 
-  PROPS.forEach((pr) => buildProp(scene, pr));
-  const packs = HEALTH_PACKS.map(([x, z]) => buildHealthPack(scene, x, z));
+  map.props.forEach((pr) => buildProp(root, pr));
+  const packs = map.packs.map(([x, z]) => buildHealthPack(root, x, z));
 
-  return { sky, sun, packs };
+  const dispose = () => {
+    scene.remove(root);
+    root.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) { for (const m of [].concat(o.material)) { if (m.map) m.map.dispose(); m.dispose(); } }
+    });
+  };
+  return { root, sky, sun, packs, dispose };
 }

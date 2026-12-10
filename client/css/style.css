@@ -167,3 +167,23 @@ body.touch-on #weapons{bottom:auto;top:12px;left:50%;transform:translateX(-50%)}
 body.touch-on #timerWrap{top:70px}
 body.touch-on .ammo{bottom:200px;right:18px}
 body.scoped #crosshair{display:none}
+
+#opts{background:#0d1117;border:1px solid var(--line);padding:8px 12px;font-size:14px}
+#opts summary{cursor:pointer;color:var(--dim);letter-spacing:.08em}
+#opts label{margin-top:8px}
+#opts select,#acct select,.card select{padding:8px;background:#0d1117;border:1px solid var(--line);color:var(--text);font-family:inherit;font-size:14px}
+#lobbyRules{text-align:center;color:var(--accent);font-size:14px;letter-spacing:.1em}
+#skinPick{display:flex;flex-direction:column;gap:6px}
+#swatches{display:flex;gap:8px;flex-wrap:wrap}
+#swatches i{width:30px;height:30px;border-radius:50%;border:3px solid transparent;cursor:pointer}
+#swatches i.on{border-color:#fff}
+#hats .btn{padding:7px 4px;font-size:13px}#hats .btn.on{border-color:var(--accent);background:rgba(232,185,35,.12)}
+#nades{position:absolute;right:30px;bottom:150px;font-size:18px;color:var(--dim);letter-spacing:.1em}
+#nades b{color:var(--text);font-size:24px}
+#specLabel{position:absolute;left:50%;bottom:30%;transform:translateX(-50%);padding:8px 18px;background:rgba(10,13,17,.7);border-left:3px solid var(--accent);font-size:18px;white-space:nowrap}
+#voteRow{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;pointer-events:auto}
+#voteRow .btn{padding:10px 16px;font-size:15px;letter-spacing:.1em}#voteRow .btn.on{border-color:var(--accent);background:rgba(232,185,35,.15)}
+#gameover{pointer-events:auto}
+#chatLog .msg.sys{border-color:#888;color:#c9d1d9;font-style:italic}
+body.touch-on #nades{bottom:260px}
+#touch .nade{right:226px;bottom:224px;width:50px;height:50px}

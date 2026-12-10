@@ -1,4 +1,4 @@
-import { MATCH, MAX_NAME } from '../../client/shared/constants.js';
+import { MAX_NAME } from '../../client/shared/constants.js';
 import { clamp } from '../util.js';
 
 function sanitizeName(raw) {
@@ -9,6 +9,16 @@ function sanitizeName(raw) {
     .slice(0, MAX_NAME);
   if (n.length < 2) n = 'Soldier' + Math.floor(1000 + Math.random() * 9000);
   return n;
+}
+
+function sanitizeSkin(raw) {
+  const c = Math.floor(Number(raw && raw.c)), h = Math.floor(Number(raw && raw.h));
+  return { c: Number.isFinite(c) ? Math.min(7, Math.max(0, c)) : 0, h: Number.isFinite(h) ? Math.min(3, Math.max(0, h)) : 0 };
+}
+
+function clientIp(socket) {
+  const xf = String(socket.handshake.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xf || socket.handshake.address || '';
 }
 
 function sanitizeInput(raw, lastSeq) {
@@ -60,6 +70,10 @@ function joinAck(room, p) {
     mode: room.mode,
     tk: room.teamKills,
     alive: p.alive,
+    map: room.map.id,
+    rules: { mode: room.mode, maxPlayers: room.rules.maxPlayers, killLimit: room.rules.killLimit, timeMin: Math.round(room.rules.timeLimitMs / 60000), bots: room.rules.bots },
+    g: p.grenades,
+    host: p.isHost,
     spawn: { x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
     hp: Math.ceil(p.hp),
     ammo: p.ammo,
@@ -100,7 +114,7 @@ export function registerSocketHandlers(io, manager, accounts) {
     socket.on('createRoom', (data, ack) => {
       if (typeof data === 'function') { ack = data; data = {}; }
       if (typeof ack !== 'function' || !okRoom()) return;
-      const room = manager.create(data && data.mode);
+      const room = manager.create(data && typeof data === 'object' ? data : {});
       if (!room) return ack({ ok: false, error: 'Server is busy, try again in a minute' });
       enter(room);
       ack({ ok: true, code: room.code, info: room.lobbyInfo() });
@@ -110,7 +124,8 @@ export function registerSocketHandlers(io, manager, accounts) {
       if (typeof ack !== 'function' || !okRoom()) return;
       const room = manager.get(data && data.code);
       if (!room) return ack({ ok: false, error: 'Room not found — check the code' });
-      if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
+      if (room.isBanned(clientIp(socket))) return ack({ ok: false, error: 'You were removed from this room' });
+      if (!room.hasSlot()) return ack({ ok: false, error: 'Room is full' });
       enter(room);
       ack({ ok: true, code: room.code, info: room.lobbyInfo() });
     });
@@ -122,7 +137,7 @@ export function registerSocketHandlers(io, manager, accounts) {
       const room = socket.data.room;
       if (!room) return ack({ ok: false, error: 'Join a room first' });
       if (socket.data.player || socket.data.joining) return ack({ ok: false, error: 'Already joined' });
-      if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
+      if (!room.hasSlot()) return ack({ ok: false, error: 'Room is full' });
       socket.data.joining = true;
       try {
         let user = null;
@@ -134,9 +149,10 @@ export function registerSocketHandlers(io, manager, accounts) {
           name = name.slice(0, 11) + '_guest'; // registered names are reserved
         }
         if (!socket.connected || socket.data.room !== room || socket.data.player) return ack({ ok: false, error: 'Join cancelled' });
-        if (room.players.size >= MATCH.maxPlayers) return ack({ ok: false, error: 'Room is full' });
+        if (!room.hasSlot()) return ack({ ok: false, error: 'Room is full' });
 
-        const p = room.addPlayer(socket.id, name, data && data.team);
+        const p = room.addPlayer(socket.id, name, data && data.team, sanitizeSkin(data && data.skin));
+        p.ip = clientIp(socket);
         p.userLower = user ? user.lower : null;
         socket.data.player = p;
         ack(joinAck(room, p));
@@ -162,6 +178,21 @@ export function registerSocketHandlers(io, manager, accounts) {
     socket.on('shoot', (data) => {
       const p = socket.data.player;
       if (p && okShoot()) socket.data.room.handleShoot(p, data && typeof data === 'object' ? data : {});
+    });
+
+    socket.on('grenade', (data) => {
+      const p = socket.data.player;
+      if (p && okSwitch()) socket.data.room.handleGrenade(p, data && typeof data === 'object' ? data : {});
+    });
+
+    socket.on('vote', (data) => {
+      const p = socket.data.player;
+      if (p && okSwitch() && data && typeof data.map === 'string') socket.data.room.handleVote(p, data.map);
+    });
+
+    socket.on('cmd', (data) => {
+      const p = socket.data.player;
+      if (p && data && typeof data === 'object' && okChat()) socket.data.room.handleCmd(p, data);
     });
 
     socket.on('switch', (data) => {

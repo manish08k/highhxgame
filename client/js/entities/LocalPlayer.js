@@ -2,7 +2,8 @@ import { createState, stepPlayer, cloneState } from '../../shared/movement.js';
 
 // Client-side prediction + server reconciliation for the local player.
 export class LocalPlayer {
-  constructor() {
+  constructor(map) {
+    this.map = map;
     this.state = createState();
     this.prev = cloneState(this.state);
     this.pending = [];
@@ -21,14 +22,14 @@ export class LocalPlayer {
       pitch: Math.round(pitch * 1e4) / 1e4,
     };
     this.prev = cloneState(this.state);
-    stepPlayer(this.state, inp);
+    stepPlayer(this.state, inp, undefined, this.map);
     this.pending.push(inp);
     return inp;
   }
   reconcile(sv) {
     this.pending = this.pending.filter((i) => i.seq > sv.sq);
     const s = { x: sv.x, y: sv.y, z: sv.z, vx: sv.vx, vy: sv.vy, vz: sv.vz, onGround: !!sv.g, stance: sv.c, slide: sv.sl, slideCd: sv.sd, sx: sv.sx, sz: sv.sz, yaw: this.state.yaw, pitch: this.state.pitch };
-    for (const i of this.pending) stepPlayer(s, i);
+    for (const i of this.pending) stepPlayer(s, i, undefined, this.map);
     const cur = this.state;
     const err = Math.hypot(s.x - cur.x, s.y - cur.y, s.z - cur.z);
     if (err > 2) {

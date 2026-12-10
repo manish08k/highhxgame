@@ -1,5 +1,5 @@
 import { PLAYER, DT, STANCE, SLIDE, PRONE_EYE_FWD } from './constants.js';
-import { COLLIDERS, ARENA_HALF } from './map.js';
+import { DEFAULT_MAP } from './maps.js';
 
 // Deterministic movement step shared by the client (prediction) and the server (authority).
 // Stances: 0 stand, 1 crouch, 2 prone. Sprint + crouch starts a slide.
@@ -16,8 +16,8 @@ function overlaps(s, b, h) {
          s.y + h > b.minY + EPS && s.y < b.maxY - EPS &&
          s.z + R > b.minZ + EPS && s.z - R < b.maxZ - EPS;
 }
-function blocked(s, h) {
-  for (const b of COLLIDERS) if (overlaps(s, b, h)) return true;
+function blocked(s, h, map) {
+  for (const b of map.colliders) if (overlaps(s, b, h)) return true;
   return false;
 }
 
@@ -30,7 +30,7 @@ export function eyeOf(s, out = { x: 0, y: 0, z: 0 }) {
   return out;
 }
 
-export function stepPlayer(s, inp, dt = DT) {
+export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
   s.yaw = inp.yaw;
   s.pitch = inp.pitch;
   const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
@@ -50,7 +50,7 @@ export function stepPlayer(s, inp, dt = DT) {
     s.slide = SLIDE.time; s.sx = s.vx / hv; s.sz = s.vz / hv; s.slideCd = SLIDE.cooldown;
   }
   if (want >= s.stance) s.stance = want;
-  else { let t = want; while (t < s.stance && blocked(s, STANCE[t].h)) t++; s.stance = t; } // stand up only with headroom
+  else { let t = want; while (t < s.stance && blocked(s, STANCE[t].h, map)) t++; s.stance = t; } // stand up only with headroom
   if (s.slide > 0 && (s.stance !== 1 || !s.onGround)) s.slide = 0;
   const h = STANCE[s.stance].h;
 
@@ -73,23 +73,23 @@ export function stepPlayer(s, inp, dt = DT) {
   s.vy -= PLAYER.gravity * dt;
 
   s.x += s.vx * dt;
-  for (const b of COLLIDERS) {
+  for (const b of map.colliders) {
     if (overlaps(s, b, h)) s.x = (s.vx > 0 || (s.vx === 0 && s.x < (b.minX + b.maxX) / 2)) ? b.minX - R : b.maxX + R;
   }
   s.z += s.vz * dt;
-  for (const b of COLLIDERS) {
+  for (const b of map.colliders) {
     if (overlaps(s, b, h)) s.z = (s.vz > 0 || (s.vz === 0 && s.z < (b.minZ + b.maxZ) / 2)) ? b.minZ - R : b.maxZ + R;
   }
   s.y += s.vy * dt;
   s.onGround = false;
   if (s.y <= 0) { s.y = 0; if (s.vy < 0) s.vy = 0; s.onGround = true; }
-  for (const b of COLLIDERS) {
+  for (const b of map.colliders) {
     if (overlaps(s, b, h)) {
       if (s.vy <= 0) { s.y = b.maxY; s.vy = 0; s.onGround = true; }
       else { s.y = b.minY - h; s.vy = 0; }
     }
   }
-  const lim = ARENA_HALF - R;
+  const lim = map.half - R;
   if (s.x < -lim) s.x = -lim; else if (s.x > lim) s.x = lim;
   if (s.z < -lim) s.z = -lim; else if (s.z > lim) s.z = lim;
   return s;

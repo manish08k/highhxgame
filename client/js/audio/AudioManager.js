@@ -83,6 +83,13 @@ export class AudioManager {
       this._tone(out, t, 170, 45, 0.11, 0.9);
     }
   }
+  boom({ gain = 1, pan = 0 } = {}) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const out = this._out(gain, pan);
+    this._noise(out, t, 0.9, 'lowpass', 1800, 50, 1.6);
+    this._tone(out, t, 80, 18, 0.7, 1.4);
+  }
   pickup() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
