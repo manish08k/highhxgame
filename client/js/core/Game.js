@@ -621,7 +621,7 @@ export class Game {
     this.coverLabel.classList.toggle('hidden',!this.aim?.blocked);
     document.getElementById('crosshair').classList.toggle('cover',!!this.aim?.blocked);
     this.camKick += (0 - this.camKick) * Math.min(1, dt * 10);
-    const fov = this.ads ? this.weapon.adsFov : this.baseFov + (this.sprinting ? 6 : 0);
+    const fov = this.ads ? this.weapon.adsFov : (this.thirdActive?Math.min(this.baseFov,70):this.baseFov) + (this.sprinting ? 6 : 0);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * (this.ads ? 16 : 8)); cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld(true);
     this.world.sky.position.copy(cam.position);

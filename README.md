@@ -111,3 +111,26 @@ multiplayer. The 50-player simulated room test is not a hosted 50-human load tes
 Battle Royale defaults to an over-the-shoulder camera; arena modes default to first person. **V** toggles TPP/FPP and **X** changes shoulders. Select either camera in the pause menu; the choice is remembered separately for BR and arena. Mobile players have View and Side controls. Your original, equipped outfit, headwear, backpack, parachute and weapon finishes are visible on your own animated character.
 
 The camera retracts near walls and terrain (switching to first person in tight spaces), and right-click/Q aim or weapon inspection temporarily uses the first-person view before returning to TPP. The centre reticle converges on visible geometry; shots remain server-authoritative and originate at the player's eye, not the displaced camera. A cover warning is shown if the player's aim line is obstructed. TPP is optional for every player.
+
+## Operations HQ — operator and lobby update
+
+The home screen now opens an interactive original 3D operations bay. Drag the
+operator to rotate the preview, select a weapon, and use the three lobby gestures.
+Wardrobe and Armory open the existing free cosmetic collections, and three
+saved cosmetic loadouts can be restored in the same browser. Profile, leaderboard,
+graphics, camera, sensitivity, FOV and audio have dedicated controls.
+
+- **Start match** creates and enters a room with the selected mode and options.
+- **Custom room** and **Join** retain the invite-code multiplayer flow.
+- **Bot practice** starts a four-slot arena room with three server-controlled bots.
+- The room lobby shares the live operator preview and displays its real roster.
+- Local and remote avatars use the same original fitted body geometry with
+  connected joints, equipment, and animated elbows, knees and feet. The third-person
+  camera is nearer to the character. Animations reflect existing movement and
+  stance inputs; lobby gestures are local previews, not networked emotes.
+
+These are procedural stylized characters, not scanned or motion-captured assets.
+The lobby uses existing account and room APIs. Public matchmaking, ranked play,
+team-based BR, character abilities, pets and traversal such as vaulting are not
+implemented by this patch. No additional runtime dependencies or paid services
+are required.

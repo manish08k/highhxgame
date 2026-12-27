@@ -17,14 +17,100 @@
 <body>
 <canvas id="game"></canvas>
 
-<!-- MAIN MENU -->
-<section id="menu" class="screen active">
-  <div class="menu-bg"></div>
-  <div class="card">
-    <div class="logo">HIGHHX<span>GAME</span></div>
-    <div class="tag">TACTICAL ARENA // MULTIPLAYER</div>
-    <label for="username">CALLSIGN</label>
-    <input id="username" maxlength="16" placeholder="Enter username" autocomplete="off" spellcheck="false">
+<!-- COMMAND LOBBY -->
+<section id="menu" class="screen active hq-screen">
+  <div class="hq-shell">
+    <header class="hq-header">
+      <div class="hq-brand"><span>HIGHHX</span> GAME</div>
+      <div class="hq-presence"><span class="online"><span class="dot"></span><b id="onlineCount">0</b> online</span><span id="connStatus" class="bad">CONNECTING…</span></div>
+      <button class="hq-top-btn" id="profileNav">PROFILE</button>
+    </header>
+    <div class="hq-layout">
+      <nav class="hq-nav" aria-label="Game hub">
+        <button class="hq-nav-item active" id="playNav"><span>▶</span> Play</button>
+        <button class="hq-nav-item" id="menuLocker"><span>◈</span> Wardrobe</button>
+        <button class="hq-nav-item" id="armoryNav"><span>✛</span> Armory</button>
+        <button class="hq-nav-item" id="practiceNav"><span>◎</span> Bot practice</button>
+        <button class="hq-nav-item" id="leaderNav"><span>▥</span> Leaderboard</button>
+        <button class="hq-nav-item" id="settingsNav"><span>⚙</span> Settings</button>
+        <button class="hq-nav-item" id="menuFs"><span>⛶</span> Fullscreen</button>
+        <div class="hq-nav-bottom"><strong>HIGHHX OPERATIONS</strong><small>All cosmetics are free</small></div>
+      </nav>
+      <div id="menuStageHost" class="hq-stage-host">
+        <div id="stageView" class="hq-stage-view">
+          <canvas id="stageCanvas" aria-label="Live 3D operator preview"></canvas>
+          <div class="hq-stage-top"><div class="hq-eyebrow">YOUR OPERATOR</div><h1 id="stageOutfit">Ranger</h1><span id="stageWeapon">VX-7 Assault Rifle</span></div>
+          <div id="stageError" class="hidden">3D preview unavailable. You can still play.</div>
+          <div class="hq-stage-bottom">
+            <div class="hq-stage-emotes"><button data-gesture="salute">Salute</button><button data-gesture="wave">Wave</button><button data-gesture="victory">Victory</button></div>
+            <div class="hq-stage-select"><label for="stageWeaponSelect">DISPLAY WEAPON</label><select id="stageWeaponSelect"></select><small>Drag character to rotate</small></div>
+            <div class="hq-presets"><label for="presetSlot">SAVED LOADOUT</label><div class="row"><select id="presetSlot"><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option></select><button id="presetSave">Save</button><button id="presetLoad">Load</button></div><small id="presetStatus"></small></div>
+          </div>
+        </div>
+      </div>
+      <aside class="hq-play" id="hqPlayPanel">
+        <h2>Deploy</h2>
+        <label for="username">CALLSIGN</label><input id="username" maxlength="16" placeholder="Enter username" autocomplete="off" spellcheck="false">
+        <div class="hq-mode-card"><div id="modeMapArt" class="hq-mode-art"><canvas id="modeCanvas" width="300" height="144"></canvas><span id="modeCardMap">OPERATION ISLAND</span></div><div class="hq-mode-details">
+    <select id="modeSelect">
+      <option value="br" selected>Battle Royale</option><option value="ffa">Free-for-all</option>
+      <option value="tdm">Team deathmatch</option>
+    </select>
+<p id="modeDescription">50 combatants · Last survivor wins</p></div></div>
+        <button class="hq-deploy" id="quickDeploy" disabled>START MATCH <span>→</span></button>
+        <button class="btn ghost" id="createBtn" disabled>CREATE CUSTOM ROOM</button>
+    <details id="opts">
+      <summary>ROOM OPTIONS (map · players · rules · bots)</summary>
+      <label>MAP <select id="optMap"><option value="yard">THE YARD</option><option value="warehouse">WAREHOUSE 7</option><option value="random">RANDOM</option><option value="island">OPERATION ISLAND (BR)</option></select></label>
+      <label>MAX PLAYERS <select id="optPlayers"><option value="50">50 (BR)</option><option value="40">40 (BR)</option><option value="30">30 (BR)</option><option value="16" selected>16 (8v8)</option><option value="12">12 (6v6)</option><option value="10">10 (5v5)</option><option value="8">8 (4v4)</option><option value="6">6 (3v3)</option><option value="4">4 (2v2)</option><option value="2">2 (1v1)</option></select></label>
+      <label>KILL LIMIT (team kills in team mode) <select id="optKills"><option value="">AUTO (20 / 30)</option><option>10</option><option>20</option><option>30</option><option>50</option><option>75</option></select></label>
+      <label>TIME LIMIT <select id="optTime"><option>3</option><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
+      <label>BOTS (fill empty slots) <select id="optBots"><option value="0">NONE</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>15</option><option>29</option><option>39</option><option>49</option></select></label>
+    </details>
+
+        <div class="hq-invite"><h3>Join a friend</h3><label for="codeInput">ROOM CODE</label><div class="row"><input id="codeInput" maxlength="5" placeholder="5 letters" autocomplete="off" spellcheck="false"><button id="joinRoomBtn" class="btn" disabled>JOIN</button></div></div>
+        <div id="hqMessage" role="status"></div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- MULTIPLAYER ROOM -->
+<section id="lobby" class="screen hq-screen">
+  <div class="hq-shell">
+    <header class="hq-header"><div class="hq-brand"><span>HIGHHX</span> GAME</div><div class="hq-presence">MULTIPLAYER ROOM</div><button id="backBtn" class="hq-top-btn">LEAVE ROOM</button></header>
+    <div class="hq-layout room-layout">
+      <nav class="hq-nav"><div class="hq-room-nav"><strong>Room</strong><small>Share your invite code.</small></div><button class="hq-nav-item active" id="lobbyLocker"><span>◈</span> Edit loadout</button><span id="lockerSummary"></span></nav>
+      <div id="lobbyStageHost" class="hq-stage-host"></div>
+      <aside class="hq-play hq-room">
+    <div class="roomcode"><small>ROOM CODE — SHARE WITH FRIENDS</small><b id="roomCode">-----</b><button id="copyBtn" class="btn ghost">COPY INVITE LINK</button></div>
+    <div class="lobby-info">
+      <div><small>MODE</small><b id="lobbyMode">FREE-FOR-ALL</b></div>
+      <div><small id="lobbyObjective">KILL LIMIT</small><b id="lobbyKillLimit">20</b></div>
+      <div><small>PLAYERS</small><b><span id="lobbyCount">0</span>/<span id="lobbyMax">16</span></b></div>
+      <div><small>MATCH</small><b id="lobbyState">—</b></div>
+    </div>
+    <div id="lobbyRules"></div>
+    <div id="teamPick" class="hidden">
+      <div class="roster-title">CHOOSE YOUR TEAM</div>
+      <div class="row">
+        <button class="btn ghost on" data-team="auto">AUTO</button>
+        <button class="btn ghost red" data-team="0">RED</button>
+        <button class="btn ghost blue" data-team="1">BLUE</button>
+      </div>
+    </div>
+    <div class="roster-title">PLAYERS IN MATCH</div>
+    <ul id="lobbyRoster"></ul>
+    <div id="lobbyErr"></div>
+
+        <button id="joinBtn" class="hq-deploy">DEPLOY <span>→</span></button>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<section id="hqAccount" class="overlay hidden">
+  <div class="card wide hq-dialog"><header><h2>Player profile</h2><button class="btn ghost" data-close-hq="hqAccount">CLOSE</button></header>
     <div id="acct">
       <div id="acctOut">
         <div class="roster-title">ACCOUNT (optional — saves your stats)</div>
@@ -38,64 +124,16 @@
       </div>
       <div id="acctMsg"></div>
     </div>
-    <details id="opts">
-      <summary>ROOM OPTIONS (map · players · rules · bots)</summary>
-      <label>MAP <select id="optMap"><option value="yard">THE YARD</option><option value="warehouse">WAREHOUSE 7</option><option value="random">RANDOM</option><option value="island">OPERATION ISLAND (BR)</option></select></label>
-      <label>MAX PLAYERS <select id="optPlayers"><option value="50">50 (BR)</option><option value="40">40 (BR)</option><option value="30">30 (BR)</option><option value="16" selected>16 (8v8)</option><option value="12">12 (6v6)</option><option value="10">10 (5v5)</option><option value="8">8 (4v4)</option><option value="6">6 (3v3)</option><option value="4">4 (2v2)</option><option value="2">2 (1v1)</option></select></label>
-      <label>KILL LIMIT (team kills in team mode) <select id="optKills"><option value="">AUTO (20 / 30)</option><option>10</option><option>20</option><option>30</option><option>50</option><option>75</option></select></label>
-      <label>TIME LIMIT <select id="optTime"><option>3</option><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
-      <label>BOTS (fill empty slots) <select id="optBots"><option value="0">NONE</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>15</option><option>29</option><option>39</option><option>49</option></select></label>
-    </details>
-    <select id="modeSelect">
-      <option value="br">MODE: BATTLE ROYALE</option><option value="ffa" selected>MODE: FREE-FOR-ALL</option>
-      <option value="tdm">MODE: TEAM DEATHMATCH (RED vs BLUE)</option>
-    </select>
-    <button id="createBtn" class="btn primary" disabled>CREATE ROOM</button>
-    <div class="row"><button id="menuLocker" class="btn ghost">COSMETIC LOCKER</button><select id="menuQuality" aria-label="Graphics quality"><option value="low">LOW</option><option value="balanced">BALANCED</option><option value="high" selected>HIGH</option><option value="ultra">ULTRA</option></select></div>
-    <div class="or">— OR JOIN WITH A CODE —</div>
-    <div class="row">
-      <input id="codeInput" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false">
-      <button id="joinRoomBtn" class="btn" disabled>JOIN</button>
-    </div>
-    <button id="menuFs" class="btn ghost">FULLSCREEN</button>
-    <div class="online"><span class="dot"></span><b id="onlineCount">0</b> players online</div>
-    <div id="connStatus" class="bad">CONNECTING TO SERVER…</div>
-    <div class="help">WASD move · SHIFT sprint · SPACE jump · LMB fire · R reload · V camera · X shoulder · I inspect · M island map · ESC pause</div>
   </div>
 </section>
-
-<!-- LOBBY -->
-<section id="lobby" class="screen">
-  <div class="menu-bg"></div>
-  <div class="card wide">
-    <div class="logo small">MULTIPLAYER LOBBY</div>
-    <div class="roomcode"><small>ROOM CODE — SHARE WITH FRIENDS</small><b id="roomCode">-----</b><button id="copyBtn" class="btn ghost">COPY INVITE LINK</button></div>
-    <div class="lobby-info">
-      <div><small>MODE</small><b id="lobbyMode">FREE-FOR-ALL</b></div>
-      <div><small id="lobbyObjective">KILL LIMIT</small><b id="lobbyKillLimit">20</b></div>
-      <div><small>PLAYERS</small><b><span id="lobbyCount">0</span>/<span id="lobbyMax">16</span></b></div>
-      <div><small>MATCH</small><b id="lobbyState">—</b></div>
-    </div>
-    <div id="lobbyRules"></div>
-    <div id="skinPick">
-      <div class="roster-title">YOUR LOOK</div>
-      <div class="row locker-lobby"><span id="lockerSummary"></span><button id="lobbyLocker" class="btn ghost">EDIT LOADOUT</button></div>
-    </div>
-    <div id="teamPick" class="hidden">
-      <div class="roster-title">CHOOSE YOUR TEAM</div>
-      <div class="row">
-        <button class="btn ghost on" data-team="auto">AUTO</button>
-        <button class="btn ghost red" data-team="0">RED</button>
-        <button class="btn ghost blue" data-team="1">BLUE</button>
-      </div>
-    </div>
-    <div class="roster-title">PLAYERS IN MATCH</div>
-    <ul id="lobbyRoster"></ul>
-    <div id="lobbyErr"></div>
-    <div class="row">
-      <button id="backBtn" class="btn ghost">BACK</button>
-      <button id="joinBtn" class="btn primary">JOIN MATCH</button>
-    </div>
+<section id="hqSettings" class="overlay hidden">
+  <div class="card hq-dialog"><header><h2>Settings</h2><button class="btn ghost" data-close-hq="hqSettings">CLOSE</button></header>
+    <label>GRAPHICS QUALITY<select id="menuQuality"><option value="low">LOW</option><option value="balanced">BALANCED</option><option value="high">HIGH</option><option value="ultra">ULTRA</option></select></label>
+    <label>CAMERA IN BATTLE ROYALE<select id="menuView"><option value="tpp">THIRD PERSON</option><option value="fpp">FIRST PERSON</option></select></label>
+    <label>MOUSE SENSITIVITY<input id="menuSens" type="range" min=".2" max="3" step=".05" value="1"></label>
+    <label>FIELD OF VIEW<input id="menuFov" type="range" min="60" max="100" step="1" value="75"></label>
+    <label>VOLUME<input id="menuVol" type="range" min="0" max="1" step=".05" value=".6"></label>
+    <div class="help">WASD move · Shift sprint · Space jump · C crouch · Z prone · R reload · V camera · X shoulder · M map · Esc pause</div>
   </div>
 </section>
 

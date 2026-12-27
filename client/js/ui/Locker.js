@@ -39,8 +39,9 @@ export class Locker {
     const floor=new THREE.Mesh(new THREE.CylinderGeometry(.78,.82,.07,64),new THREE.MeshStandardMaterial({color:0x34434c,roughness:.75,metalness:.08}));floor.position.y=-.075;this.scene.add(floor);this.floor=floor;
     this.preview=new THREE.Group();this.scene.add(this.preview);this.vm=new ViewModel(this.skin);
   }
-  open(){
-    if(this.opened)return;this.opened=true;$('locker').classList.remove('hidden');
+  open(tab='outfit'){
+    this.tab=tab;
+    if(this.opened){this.refresh();return;}this.opened=true;$('locker').classList.remove('hidden');
     try{this.initPreview();$('lockerPreviewError').classList.add('hidden');}
     catch(e){$('lockerPreviewError').classList.remove('hidden');console.warn('Locker preview:',e.message);}
     this.refresh();this.tick();
@@ -80,7 +81,7 @@ export class Locker {
       this.camera.position.set(1.45,.32,.8);this.camera.lookAt(0,0,0);this.angle=.45;
     }else{
       this.avatar=buildModel(PLAYER_COLORS[this.skin.c],this.skin);
-      this.preview.add(this.avatar);this.avatar.userData.gun.visible=this.tab!=='chute';this.avatar.userData.aim.rotation.x=.25;this.avatar.userData.flash.visible=false;
+      this.preview.add(this.avatar);this.avatar.userData.gun.visible=this.tab!=='chute';this.avatar.userData.aim.rotation.x=-.25;this.avatar.userData.flash.visible=false;
       if(this.tab==='chute'){
         this.avatar.userData.chute.visible=true;this.camera.position.set(7,4.2,7);this.camera.lookAt(0,2.7,0);this.angle=.4;
       }else{

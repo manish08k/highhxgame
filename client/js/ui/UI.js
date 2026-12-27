@@ -30,6 +30,7 @@ export class UI {
     el.className = ok ? 'ok' : 'bad';
     $('createBtn').disabled = !ok;
     $('joinRoomBtn').disabled = !ok;
+    $('quickDeploy').disabled=!ok;$('practiceNav').disabled=!ok;
   }
   setTeamScore(tk, on) {
     $('teamScore').classList.toggle('hidden', !on);

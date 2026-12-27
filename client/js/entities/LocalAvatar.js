@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { poseOperator } from './OperatorBody.js';
 import { buildModel, disposeAvatar } from './RemotePlayers.js';
 import { normalizeCosmetics } from '../../shared/cosmetics.js';
 import { PLAYER_COLORS } from '../config.js';
@@ -16,7 +17,7 @@ export class LocalAvatar {
     if(key===this.key)return;
     if(this.model){this.model.userData.aim.remove(this.mount);this.scene.remove(this.model);disposeAvatar(this.model);}
     this.key=key;this.model=buildModel(PLAYER_COLORS[this.color??skin.c]??PLAYER_COLORS[skin.c],skin);
-    this.mount=new THREE.Group();this.mount.position.set(.1,-.12,-.45);
+    this.mount=new THREE.Group();this.mount.position.set(.1,-.12,-.35);
     this.model.userData.aim.add(this.mount);this.model.userData.gun.visible=false;
     this.model.visible=false;this.scene.add(this.model);this.weapon=null;
   }
@@ -42,19 +43,9 @@ export class LocalAvatar {
     this.lean+=((state.slide>0?.3:sprint?-.14:0)-this.lean)*k;
     this.reload+=((reloading?Math.sin(Math.PI*Math.min(1,Math.max(0,reloadT))):0)-this.reload)*k;
     this.phase+=dt*speed*(sprint?2.9:2.3);
-    const gait=Math.sin(this.phase),stride=Math.min(1,speed/5);
     m.position.set(pos.x,pos.y+.24*this.prone,pos.z);m.rotation.set(-Math.PI/2*this.prone,yaw,0);
-    for(let i=0;i<2;i++){
-      const leg=a.legs[i],sgn=i===0?1:-1;
-      leg.scale.y=1-.5*this.crouch;
-      leg.position.y=.92-.45*this.crouch;
-      leg.rotation.x=drop?.24+sgn*.09:state.onGround?sgn*gait*.70*stride*(1-.75*this.prone):-.18+sgn*.24;
-      leg.rotation.z=drop?sgn*.13:0;
-    }
-    a.upper.position.y=-.45*this.crouch+Math.abs(gait)*.035*stride*(1-this.prone);
-    a.upper.rotation.x=this.lean;
     const relative=Math.atan2(Math.sin(aimYaw-yaw),Math.cos(aimYaw-yaw));
-    a.aim.rotation.set(drop?-.2:pitch+Math.PI/2*this.prone-.45*this.reload-(sprint?.18:0),drop?0:relative,this.reload*.18);
+    poseOperator(m,{phase:this.phase,speed,crouch:this.crouch,prone:this.prone,slide:state.slide,drop,onGround:state.onGround,sprint,lean:this.lean,reload:this.reload,aimPitch:pitch,aimYaw:relative,time:now/1000});
     a.chute.visible=drop;this.mount.visible=!drop;a.flash.visible=!drop&&now<this.flashUntil;
   }
 }

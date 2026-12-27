@@ -3,6 +3,8 @@ import { UI } from './ui/UI.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { Game } from './core/Game.js';
 import { SERVER_URL } from './config.js';
+import { LobbyStage } from './ui/LobbyStage.js';
+import { getMap, groundAt } from '../shared/maps.js';
 import { Locker } from './ui/Locker.js';
 import { normalizeCosmetics } from '../shared/cosmetics.js';
 
@@ -31,6 +33,7 @@ function setProfile(p) {
   const u = $('username');
   u.readOnly = !!p;
   if (p) u.value = p.name;
+  $('profileNav').textContent=p?p.name.toUpperCase():'PROFILE';
 }
 async function loadMe() {
   if (!token || profile) return;
@@ -51,7 +54,7 @@ async function auth(kind) {
 }
 async function showTop() {
   try { ui.showLeaderboard((await api('/api/leaderboard')).top); }
-  catch (e) { ui.acctMsg(e.message); }
+  catch (e) { ui.acctMsg(e.message);$('hqMessage').textContent=e.message; }
 }
 $('loginBtn').onclick = () => auth('login');
 $('regBtn').onclick = () => auth('register');
@@ -96,8 +99,9 @@ function enterLobby(r) {
   ui.setRoom(r.code);
   ui.setLobby(r.info);
   ui.lobbyError('');
-  history.replaceState(null, '', `?room=${r.code}`);
+  const params=new URLSearchParams(location.search);params.set('room',r.code);history.replaceState(null,'','?'+params.toString());
   ui.screen('lobby');
+  stage.show('lobbyStageHost');
 }
 
 function syncMode() {
@@ -108,8 +112,30 @@ function syncMode() {
   $('optMap').querySelector('[value=island]').disabled=!br;
   for(const o of $('optPlayers').options)if(Number(o.value)>16)o.disabled=!br;
   for(const o of $('optBots').options)if(Number(o.value)>8)o.disabled=!br;
+  updateModeCard();
+
+}
+function updateModeCard(){
+  const mode=$('modeSelect').value,map=getMap($('optMap').value);
+  $('modeCardMap').textContent=$('optMap').value==='random'?'ROTATING MAPS':map.name.toUpperCase();
+  $('modeDescription').textContent=mode==='br'?'Last survivor · '+$('optPlayers').value+' combatants':mode==='tdm'?'Team combat · '+$('optPlayers').value+' players':'Free-for-all · '+$('optPlayers').value+' players';
+  const canvas=$('modeCanvas'),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+  if(map.big){
+    const im=g.createImageData(w,h),half=map.half;
+    for(let z=0;z<h;z++)for(let x=0;x<w;x++){
+      const y=groundAt(map,(x/w*2-1)*half,(z/h*2-1)*half);
+      const rgb=y<0?[32,79,97]:y<4?[174,156,109]:[65+Math.min(y,70)*.7,103+Math.min(y,70)*.53,70+Math.min(y,70)*.25];
+      const i=(z*w+x)*4;im.data[i]=rgb[0];im.data[i+1]=rgb[1];im.data[i+2]=rgb[2];im.data[i+3]=255;
+    }g.putImageData(im,0,0);
+    g.strokeStyle='#c9bd8a';g.lineWidth=1.4;for(const [[ax,az],[bx,bz]] of map.roads){g.beginPath();g.moveTo((ax/half+1)*w/2,(az/half+1)*h/2);g.lineTo((bx/half+1)*w/2,(bz/half+1)*h/2);g.stroke();}
+    g.fillStyle='#e6e1cc';for(const p of map.locations){g.fillRect((p.x/half+1)*w/2-2,(p.z/half+1)*h/2-2,4,4);}
+  }else{
+    g.fillStyle='#35464b';g.fillRect(0,0,w,h);g.fillStyle='#aaa68f';
+    for(const b of map.colliders)g.fillRect((b.minX/map.half+1)*w/2,(b.minZ/map.half+1)*h/2,Math.max(1,(b.maxX-b.minX)*w/(map.half*2)),Math.max(1,(b.maxZ-b.minZ)*h/(map.half*2)));
+  }
 }
 $('modeSelect').addEventListener('change',syncMode);
+$('optMap').onchange=updateModeCard;$('optPlayers').onchange=updateModeCard;
 syncMode();
 
 function roomOptions() {
@@ -121,31 +147,61 @@ function roomOptions() {
 // ---------------- cosmetic locker ----------------
 let skin=normalizeCosmetics();
 try{skin=normalizeCosmetics(JSON.parse(localStorage.getItem('hx_skin')||'{}'));}catch(_){}
-const locker=new Locker(skin,s=>{skin=s;localStorage.setItem('hx_skin',JSON.stringify(s));});
-$('menuLocker').onclick=()=>locker.open();
-$('lobbyLocker').onclick=()=>locker.open();
+const stage=new LobbyStage(skin);
+const locker=new Locker(skin,s=>{skin=s;localStorage.setItem('hx_skin',JSON.stringify(s));stage.setSkin(s);});
+stage.show('menuStageHost');
+$('menuLocker').onclick=()=>locker.open('outfit');
+$('lobbyLocker').onclick=()=>locker.open('outfit');
+$('armoryNav').onclick=()=>locker.open('guns');
+$('playNav').onclick=()=>$('hqPlayPanel').scrollIntoView({block:'nearest',behavior:'smooth'});
+$('profileNav').onclick=()=>$('hqAccount').classList.remove('hidden');
+$('settingsNav').onclick=()=>$('hqSettings').classList.remove('hidden');
+$('leaderNav').onclick=showTop;
+for(const b of document.querySelectorAll('[data-close-hq]'))b.onclick=()=>$(b.dataset.closeHq).classList.add('hidden');
+window.addEventListener('keydown',e=>{if(e.key==='Escape')for(const id of ['hqAccount','hqSettings'])$(id).classList.add('hidden');});
+let presets=[];try{const raw=JSON.parse(localStorage.getItem('hx_presets')||'[]');if(Array.isArray(raw))presets=raw.slice(0,3);}catch(_){}
+$('presetSave').onclick=()=>{const slot=Number($('presetSlot').value);presets[slot]=normalizeCosmetics(skin);localStorage.setItem('hx_presets',JSON.stringify(presets));$('presetStatus').textContent='Saved slot '+(slot+1);};
+$('presetLoad').onclick=()=>{const slot=Number($('presetSlot').value);if(!presets[slot]){$('presetStatus').textContent='This slot is empty';return;}locker.skin=normalizeCosmetics(presets[slot]);locker.save();$('presetStatus').textContent='Loaded slot '+(slot+1);};
 $('menuQuality').value=['low','balanced','high','ultra'].includes(localStorage.getItem('hx_quality'))?localStorage.getItem('hx_quality'):'high';
 $('menuQuality').onchange=e=>localStorage.setItem('hx_quality',e.target.value);
+$('menuView').value=localStorage.getItem('hx_view_br')==='fpp'?'fpp':'tpp';
+$('menuView').onchange=e=>localStorage.setItem('hx_view_br',e.target.value);
+for(const [id,key,initial] of [['menuSens','hx_sens',1],['menuFov','hx_fov',75],['menuVol','hx_volume',.6]]){
+  const el=$(id),v=localStorage.getItem(key);el.value=v===null?initial:v;
+  el.oninput=()=>{localStorage.setItem(key,el.value);if(id==='menuVol')audio.setVolume(Number(el.value));};
+}
 
-$('createBtn').onclick = async () => {
-  if (!validName()) return;
-  audio.init();
-  $('createBtn').disabled = true;
-  try { enterLobby(await net.createRoom(roomOptions())); }
-  catch (e) { alert(e.message); }
-  $('createBtn').disabled = false;
-};
+
+let creating=false;
+async function createRoom(quick=false,practice=false) {
+  if(creating||!net.connected||!validName())return;
+  creating=true;audio.init();$('hqMessage').textContent='';
+  for(const id of ['createBtn','quickDeploy','practiceNav','joinRoomBtn'])$(id).disabled=true;
+  try{
+    if(practice){
+      $('modeSelect').value='ffa';syncMode();
+      $('optPlayers').value='4';$('optBots').value='3';$('optMap').value='yard';updateModeCard();
+    }
+    const options=roomOptions();team='auto';
+    enterLobby(await net.createRoom(options));
+    if(quick||practice)await deploy();
+  }catch(e){$('hqMessage').textContent=e.message;}
+  finally{creating=false;for(const id of ['createBtn','quickDeploy','practiceNav','joinRoomBtn'])$(id).disabled=!net.connected;}
+}
+$('createBtn').onclick=()=>createRoom(false);
+$('quickDeploy').onclick=()=>createRoom(true);
+$('practiceNav').onclick=()=>createRoom(true,true);
 
 async function joinByCode() {
-  if (!validName()) return;
+  if (creating || !net.connected || !validName()) return;
   const code = $('codeInput').value.trim().toUpperCase();
   if (code.length !== 5) { $('codeInput').focus(); $('codeInput').style.borderColor = '#e5484d'; return; }
   $('codeInput').style.borderColor = '';
   audio.init();
   $('joinRoomBtn').disabled = true;
   try { enterLobby(await net.joinRoom(code)); }
-  catch (e) { alert(e.message); }
-  $('joinRoomBtn').disabled = false;
+  catch (e) { $('hqMessage').textContent=e.message; }
+  $('joinRoomBtn').disabled = !net.connected;
 }
 $('joinRoomBtn').onclick = joinByCode;
 $('codeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinByCode(); });
@@ -154,15 +210,17 @@ $('username').addEventListener('keydown', (e) => {
 });
 
 $('copyBtn').onclick = async () => {
-  const link = `${location.origin}${location.pathname}?room=${$('roomCode').textContent}`;
+  const invite = new URL(location.href);
+  invite.searchParams.set('room',$('roomCode').textContent);
+  const link=invite.href;
   try { await navigator.clipboard.writeText(link); $('copyBtn').textContent = 'COPIED!'; }
   catch (_) { window.prompt('Copy this invite link:', link); }
   setTimeout(() => { $('copyBtn').textContent = 'COPY INVITE LINK'; }, 1500);
 };
-$('backBtn').onclick = () => { net.leaveRoom(); history.replaceState(null, '', location.pathname); ui.screen('menu'); };
+$('backBtn').onclick = () => { net.leaveRoom(); const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);ui.screen('menu');stage.show('menuStageHost'); };
 $('menuFs').onclick = () => document.documentElement.requestFullscreen?.();
 
-$('joinBtn').onclick = async () => {
+async function deploy() {
   const name = validName();
   if (!name) return;
   audio.init();
@@ -170,10 +228,12 @@ $('joinBtn').onclick = async () => {
   try {
     const res = await net.join(name, team, token, skin);
     if(res.mode==='br'&&res.mapRevision!==2){net.leaveRoom();throw Error('Island update mismatch: deploy the updated backend before playing.');}
-    ui.screen(null);
+    stage.stop();ui.screen(null);
     new Game({ net, ui, audio }).start({...res,skin:res.skin||skin});
   } catch (err) {
+    ui.screen('lobby');stage.show('lobbyStageHost');
     ui.lobbyError(err.message);
     $('joinBtn').disabled = false;
   }
-};
+}
+$('joinBtn').onclick=deploy;

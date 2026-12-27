@@ -1,0 +1,161 @@
+import * as THREE from 'three';
+import { beveledBox, material, patternTexture } from '../world/MaterialKit.js';
+
+const geometries=new Map(), UP=new THREE.Vector3(0,1,0), temp=new THREE.Vector3();
+export const isOperatorGeometry=g=>[...geometries.values()].includes(g);
+const shared=(key,make)=>{if(!geometries.has(key))geometries.set(key,make());return geometries.get(key);};
+
+// Original fitted mesh profiles in metres, with continuous rounded surfaces.
+// Rings are (height, half-width, half-depth, fore/aft centre).
+function loft(name,rings,n=20) {
+  return shared('loft:'+name,()=>{
+    const p=[],uv=[],ix=[];
+    for(let j=0;j<rings.length;j++){
+      const [y,rx,rz,z=0]=rings[j];
+      for(let i=0;i<=n;i++){
+        const a=i/n*Math.PI*2;p.push(rx*Math.cos(a),y,z+rz*Math.sin(a));uv.push(i/n,j/(rings.length-1));
+      }
+    }
+    for(let j=0;j<rings.length-1;j++)for(let i=0;i<n;i++){
+      const a=j*(n+1)+i,b=a+n+1;ix.push(a,b,a+1,a+1,b,b+1);
+    }
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(ix);g.computeVertexNormals();
+    // Smooth the duplicated texture seam.
+    const normal=g.attributes.normal;for(let j=0;j<rings.length;j++){const a=j*(n+1),b=a+n;temp.set(normal.getX(a)+normal.getX(b),normal.getY(a)+normal.getY(b),normal.getZ(a)+normal.getZ(b)).normalize();normal.setXYZ(a,temp.x,temp.y,temp.z);normal.setXYZ(b,temp.x,temp.y,temp.z);}
+    return g;
+  });
+}
+const oval=(w,h,d)=>shared('oval:'+w+':'+h+':'+d,()=>{const g=new THREE.SphereGeometry(1,20,14);g.scale(w/2,h/2,d/2);return g;});
+const rounded=(w,h,d)=>shared('rounded:'+w+':'+h+':'+d,()=>beveledBox(w,h,d,Math.min(w,h,d)*.28));
+function mesh(parent,g,mat,x=0,y=0,z=0){const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
+const egg=(p,m,x,y,z,w,h,d)=>mesh(p,oval(w,h,d),m,x,y,z);
+const panel=(p,m,x,y,z,w,h,d)=>mesh(p,rounded(w,h,d),m,x,y,z);
+const mt=(color,other={})=>new THREE.MeshStandardMaterial({color,roughness:.83,...other});
+
+export function buildOperatorBody(root,look,style,packStyle,color){
+  const uniform=material(style.cloth,style.pattern,{roughness:.93});
+  const fabric=material(style.vest,'brushed',{roughness:.94});
+  const plate=mt(style.plate),trim=mt(style.accent,{roughness:.65}),dark=mt(0x30383b),boot=material(0x303539,'brushed',{roughness:.9}),skin=mt(0xc29170,{roughness:.85}),hair=mt(0x3c332b);
+  const pack=material(packStyle.color,'brushed',{roughness:.81}),metal=mt(0x77818a,{metalness:.25,roughness:.5}),badge=mt(color);
+  const upper=new THREE.Group();root.add(upper);
+  // Single integrated jacket, hips, armour and belt follow the natural body silhouette.
+  mesh(upper,loft('jacket',[[.84,.06,.055],[.88,.165,.105],[.97,.181,.12],[1.08,.158,.11],[1.22,.173,.105],[1.39,.216,.12],[1.49,.234,.113],[1.55,.190,.09],[1.58,.065,.061],[1.59,.003,.003]]),uniform);
+  mesh(upper,loft('vest',[[1.04,.01,.02],[1.07,.175,.13],[1.15,.18,.138],[1.35,.23,.143],[1.47,.222,.13],[1.53,.16,.097],[1.55,.025,.025]]),fabric);
+  mesh(upper,loft('belt',[[.96,.17,.119],[.967,.183,.13],[1.025,.179,.127],[1.032,.163,.112]]),dark);
+  panel(upper,metal,0,.998,-.135,.065,.042,.018);
+  // Pocket flaps, zips, harness, chest insert and shoulder seams.
+  for(const side of [-1,1]){
+    panel(upper,fabric,side*.12,1.28,-.135,.11,.22,.065);
+    panel(upper,plate,side*.12,1.365,-.175,.105,.041,.018);
+    panel(upper,dark,side*.15,1.47,-.096,.043,.15,.038).rotation.z=side*.20;
+    panel(upper,dark,side*.145,1.47,.10,.046,.18,.04).rotation.z=-side*.15;
+    panel(upper,uniform,side*.175,1.12,.01,.055,.13,.12);
+  }
+  panel(upper,metal,0,1.26,-.151,.013,.32,.012);
+  panel(upper,badge,.13,1.41,-.147,.050,.037,.017);
+  panel(upper,trim,-.115,1.41,-.148,.092,.02,.012);
+  // Legs are separate articulated thigh, knee and calf assemblies. Cloth overlaps at the joints.
+  const legs=[],knees=[],feet=[];
+  for(const side of [-1,1]){
+    const leg=new THREE.Group();leg.position.set(side*.105,.92,0);root.add(leg);legs.push(leg);
+    mesh(leg,loft('thigh',[[ -.445,.043,.044],[-.41,.077,.075],[-.32,.084,.088],[-.20,.092,.105],[-.08,.101,.106],[-.02,.092,.089],[.025,.034,.036]]),uniform);
+    panel(leg,uniform,side*.079,-.19,.017,.056,.161,.134);
+    panel(leg,fabric,side*.104,-.125,.017,.018,.043,.135);
+    const knee=new THREE.Group();knee.position.y=-.42;leg.add(knee);knees.push(knee);
+    egg(knee,uniform,0,0,0,.152,.153,.155);
+    panel(knee,plate,0,-.015,-.077,.127,.125,.045);
+    mesh(knee,loft('calf',[[-.395,.045,.043],[-.37,.059,.062],[-.24,.072,.081],[-.135,.078,.085],[-.05,.069,.073],[.04,.03,.035]]),uniform);
+    const foot=new THREE.Group();foot.position.y=-.36;knee.add(foot);feet.push(foot);
+    mesh(foot,loft('boot',[[-.118,.074,.133,-.041],[-.105,.082,.139,-.041],[-.045,.079,.13,-.038],[.015,.064,.084,-.013],[.072,.065,.064],[.086,.046,.047]]),boot);
+    panel(foot,dark,0,-.111,-.042,.168,.027,.28);
+    for(let i=0;i<3;i++)panel(foot,metal,0,-.006+i*.018,-.076+i*.013,.063,.009,.009);
+  }
+  // Neck and human-scale head with attached features, not disconnected primitives.
+  egg(upper,skin,0,1.57,0,.108,.155,.104);
+  mesh(upper,loft('head',[[1.574,.015,.02,-.014],[1.59,.053,.061,-.012],[1.622,.079,.079,-.012],[1.68,.092,.089],[1.73,.091,.082],[1.78,.071,.065],[1.8,.006,.006]]),skin);
+  for(const side of [-1,1])egg(upper,skin,side*.092,1.668,.002,.036,.055,.032);
+  egg(upper,skin,0,1.659,-.087,.036,.042,.048);
+  for(const side of [-1,1]){
+    egg(upper,dark,side*.038,1.694,-.081,.034,.014,.013);
+    panel(upper,hair,side*.039,1.710,-.083,.043,.009,.012).rotation.z=side*.12;
+  }
+  panel(upper,dark,0,1.622,-.084,.04,.008,.006);
+  const hat=look.h|0;
+  if(hat===1){ // patrol cap
+    mesh(upper,loft('cap',[[1.733,.102,.10],[1.75,.107,.106],[1.78,.10,.105],[1.81,.078,.08],[1.82,.005,.004]]),fabric);
+    panel(upper,trim,0,1.749,-.113,.187,.018,.117);
+  }else if(hat===2){
+    mesh(upper,loft('beanie',[[1.713,.098,.092],[1.75,.108,.104],[1.80,.087,.083],[1.834,.04,.045],[1.84,.003,.004]]),fabric);
+    panel(upper,trim,-.055,1.74,-.096,.045,.028,.009);
+  }else if(hat===3){
+    mesh(upper,loft('hood',[[1.60,.087,.091,.025],[1.65,.112,.11,.022],[1.72,.119,.115,.012],[1.79,.10,.09],[1.83,.02,.02]]),uniform);
+    panel(upper,dark,0,1.658,-.100,.17,.105,.028);
+  }else if(hat===4){
+    mesh(upper,loft('lighthelmet',[[1.72,.101,.109],[1.74,.112,.11],[1.8,.092,.091],[1.827,.034,.039],[1.83,.002,.003]]),plate);
+    egg(upper,mt(0x346779,{metalness:.2,roughness:.28}),0,1.69,-.084,.204,.09,.071);
+  }else if(hat===5){
+    egg(upper,hair,0,1.765,.015,.176,.09,.17);
+    egg(upper,fabric,0,1.624,-.021,.193,.115,.166);
+  }else{
+    mesh(upper,loft('helmet',[[1.695,.105,.115,.012],[1.73,.113,.118,.012],[1.78,.116,.105,.01],[1.815,.078,.075,.01],[1.842,.025,.025,.01],[1.845,.003,.003]]),plate);
+    for(const side of [-1,1]){panel(upper,dark,side*.104,1.698,0,.032,.09,.104);panel(upper,metal,side*.115,1.722,.012,.012,.034,.045);}
+    panel(upper,trim,0,1.716,-.112,.087,.028,.013);
+    panel(upper,dark,0,1.655,-.087,.169,.07,.034);
+  }
+  // Fitted, rounded backpack with padded sides, seams, zip and shoulder harness.
+  mesh(upper,loft('pack-'+look.backpack,[[1.08,.02,.022,.247],[1.11,.145,.087,.237],[1.20,.173,.106,.257],[1.42,.18,.117,.27],[1.53,.15,.093,.248],[1.57,.023,.025,.23]]),pack);
+  panel(upper,pack,0,1.255,.378,.266,.215,.071);
+  panel(upper,dark,0,1.337,.416,.29,.014,.012);
+  panel(upper,metal,.11,1.337,.425,.026,.022,.012);
+  for(const side of [-1,1]){panel(upper,dark,side*.134,1.34,.4,.028,.36,.021);panel(upper,metal,side*.134,1.23,.414,.034,.032,.014);egg(upper,pack,side*.177,1.22,.25,.08,.19,.13);}
+  panel(upper,trim,0,1.466,.386,.081,.037,.012);
+  const aim=new THREE.Group();aim.position.set(0,1.455,0);upper.add(aim);
+  const arms=[];
+  const upperGeo=loft('upperarm',[[0,.043,.048],[.08,.075,.077],[.3,.083,.081],[.68,.065,.066],[1,.047,.05]]);
+  const foreGeo=loft('forearm',[[0,.042,.047],[.2,.062,.064],[.57,.055,.058],[1,.034,.039]]);
+  for(const side of [-1,1]){
+    const u=mesh(aim,upperGeo,uniform),f=mesh(aim,foreGeo,uniform),hand=egg(aim,dark,0,0,0,.077,.098,.073);
+    const elbow=egg(aim,uniform,0,0,0,.112,.109,.117);
+    arms.push({side,u,f,hand,elbow});
+  }
+  return {upper,legs,knees,feet,aim,arms};
+}
+
+function segment(mesh,a,b){temp.subVectors(b,a);const len=temp.length();mesh.position.copy(a);mesh.scale.y=len;mesh.quaternion.setFromUnitVectors(UP,temp.normalize());}
+const A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3();
+export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=false}={}){
+  const {arms}=model.userData;if(!arms)return;
+  for(const arm of arms){
+    const s=arm.side;A.set(s*.216,-.008,.018);
+    if(drop){B.set(s*.31,.25,.02);C.set(s*.40,.48,.04);}
+    else if(emote==='wave'&&s===1){B.set(.34,.09,-.035);C.set(.39+Math.sin(time*8)*.09,.43,-.08);}
+    else if(emote==='salute'&&s===1){B.set(.36,.14,-.10);C.set(.075,.28,-.12);}
+    else if(emote==='victory'){B.set(s*.31,.23,0);C.set(s*.32,.48,-.02);}
+    else if(emote||relaxed){B.set(s*.25,-.27,.015);C.set(s*.22,-.50,-.035);}
+    else if(s===1){B.set(.27,-.20,-.08);C.set(.105,-.20,-.29);}
+    else{B.set(-.16,-.24,-.20);C.set(.08,-.12-.12*reload,-.59+.20*reload);}
+    segment(arm.u,A,B);segment(arm.f,B,C);arm.elbow.position.copy(B);arm.hand.position.copy(C);arm.hand.quaternion.copy(arm.f.quaternion);
+  }
+}
+
+// Articulated gait: opposite foot phases, knees bend on recovery, boots counter-rotate.
+// The visual rig follows the existing authoritative capsule and stance.
+export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,drop=false,onGround=true,sprint=false,lean=0,reload=0,aimPitch=0,aimYaw=0,emote='',time=0,relaxed=false}={}){
+  const a=model.userData;
+  const stride=Math.min(1,speed/(sprint?7:4.8)),walk=Math.sin(phase);
+  const crouchHeight=.32*crouch;
+  for(let i=0;i<2;i++){
+    const s=i===0?-1:1,cycle=phase+i*Math.PI,g=Math.sin(cycle),leg=a.legs[i],knee=a.knees[i],foot=a.feet[i];
+    leg.scale.y=1;leg.position.y=.92-crouchHeight;
+    let hip=g*.68*stride*(1-.78*prone)+.75*crouch;
+    let bend=-Math.max(0,-Math.cos(cycle))*.67*stride-1.45*crouch;
+    if(!onGround&&!drop){hip=.25+s*.15;bend=-.65;}
+    if(drop){hip=.24+s*.10;bend=-.34;}
+    if(slide>0){hip=1.0+s*.10;bend=-.66;}
+    leg.rotation.set(hip,0,drop?s*.08:0);knee.rotation.x=bend;foot.rotation.x=Math.max(-.32,Math.min(.32,-hip-bend));
+  }
+  a.upper.position.y=-crouchHeight+(onGround?Math.abs(walk)*.035*stride:0)+Math.sin(time*2)*.003;
+  a.upper.rotation.set(lean,0,0);
+  a.aim.rotation.set(drop?0:aimPitch+Math.PI/2*prone-.32*reload-(sprint?.18:0),drop?0:aimYaw,reload*.17);
+  poseArms(model,{drop,reload,emote,time,relaxed});
+}

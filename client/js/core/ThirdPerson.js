@@ -36,7 +36,7 @@ export function cameraClearance(map,eye,offset,radius=.22){
 
 export function thirdPersonPose(map,eye,yaw,pitch,shoulder=1,previous=Infinity,dt=1/60){
   const forward=direction(yaw,pitch),right={x:Math.cos(yaw),y:0,z:-Math.sin(yaw)};
-  const offset=add(add({x:0,y:.42,z:0},forward,-3.85),right,shoulder*1.06);
+  const offset=add(add({x:0,y:.32,z:0},forward,-3.12),right,shoulder*.92);
   const max=length(offset),safe=cameraClearance(map,eye,offset);
   // Move inward immediately; ease back out when an obstruction clears.
   const boom=Math.min(safe,Number.isFinite(previous)?previous+Math.max(0,dt)*9:max);

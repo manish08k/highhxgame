@@ -8,9 +8,9 @@ const eye={x:0,y:1.65,z:0},wall=(x,z,w,d,h=4)=>({minX:x-w/2,maxX:x+w/2,minY:0,ma
 const d=(yaw,pitch)=>({x:-Math.sin(yaw)*Math.cos(pitch),y:Math.sin(pitch),z:-Math.cos(yaw)*Math.cos(pitch)});
 check('third person puts the camera behind and to either side of the character',()=>{
  const r=thirdPersonPose(map,eye,0,0,1),l=thirdPersonPose(map,eye,0,0,-1);
- assert.ok(r.third&&l.third);assert.ok(r.position.z>3&&l.position.z>3);assert.ok(r.position.x>.9&&l.position.x<-.9);
+ assert.ok(r.third&&l.third);assert.ok(r.position.z>2.9&&l.position.z>2.9);assert.ok(r.position.x>.85&&l.position.x<-.85);
  assert.ok(Math.abs(r.position.x+l.position.x)<1e-8);
- assert.ok(thirdPersonPose(map,eye,Math.PI/2,0,1).position.x>3);
+ assert.ok(thirdPersonPose(map,eye,Math.PI/2,0,1).position.x>2.9);
 });
 check('camera sweep stops before walls and recovers gradually',()=>{
  const blocked={colliders:[wall(0,2,8,.4)]};const a=thirdPersonPose(blocked,eye,0,0,1);

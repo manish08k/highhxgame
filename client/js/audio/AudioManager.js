@@ -4,6 +4,10 @@ export class AudioManager {
     this.ctx = null;
     this.master = null;
     this.volume = 0.6;
+    try {
+      const saved = localStorage.getItem('hx_volume');
+      if (saved !== null && Number.isFinite(Number(saved))) this.volume = Math.max(0, Math.min(1, Number(saved)));
+    } catch (_) {}
     this.noise = null;
   }
   init() {
@@ -20,7 +24,11 @@ export class AudioManager {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   }
   resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
-  setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; }
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    if (this.master) this.master.gain.value = this.volume;
+    try { localStorage.setItem('hx_volume', String(this.volume)); } catch (_) {}
+  }
 
   _out(gain = 1, pan = 0) {
     const g = this.ctx.createGain();
