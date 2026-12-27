@@ -129,7 +129,7 @@ export class RemotePlayers {
   push(id, t, s) {
     const e = this.map.get(id);
     if (!e) return;
-    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, weaponKey:s.weaponKey,c: s.c, sl: s.sl, drop:s.drop, plane:s.plane, armed:s.armed, vehicle:s.vehicle, down:s.down, swim:s.swim });
+    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, g:s.g, a: s.a, hp: s.hp, pr: s.pr, w: s.w, weaponKey:s.weaponKey,c: s.c, sl: s.sl, drop:s.drop, plane:s.plane, armed:s.armed, vehicle:s.vehicle, down:s.down, swim:s.swim });
     if (e.buf.length > 40) e.buf.shift();
   }
   pruneInterest(ids){for(const [id,e] of this.map)if(!ids.has(id)){e.buf.length=0;e.view=null;e.model.visible=false;}}
@@ -187,12 +187,15 @@ export class RemotePlayers {
       m.userData.chute.visible=!!a.drop&&!a.plane&&!!a.a;
       const speed=Math.hypot(a.vx,a.vz),kk=Math.min(1,dt*14);
       const sprint=speed>6.2&&a.c===0;
-      e.phase+=speed*dt*(sprint?2.9:2.3);
+      e.phase=(e.phase+speed*dt*(sprint?2.15:2.55))%(Math.PI*2);
+      const bodyYaw=a.armed===false&&!a.drop&&speed>.25?Math.atan2(-a.vx,-a.vz):yaw;
+      e.bodyYaw=e.bodyYaw===undefined?bodyYaw:e.bodyYaw+angleDiff(bodyYaw,e.bodyYaw)*kk;
+      m.rotation.y=e.bodyYaw;
       e.crouchK+=((a.c===1?1:0)-e.crouchK)*kk;
       e.proneK+=((a.c===2?1:0)-e.proneK)*kk;
       e.slideK+=((a.sl>0?1:0)-e.slideK)*kk;
       const ck=e.crouchK,pk=e.proneK;
-      poseOperator(m,{phase:e.phase,speed,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,sprint,lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000,relaxed:a.armed===false});
+      poseOperator(m,{phase:e.phase,speed,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,onGround:a.g!==0,sprint,aimYaw:a.armed===false?0:Math.max(-.8,Math.min(.8,angleDiff(yaw,e.bodyYaw))),lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000,relaxed:a.armed===false});
       m.userData.gun.visible=!a.drop&&a.armed!==false;const variant=a.weaponKey?[...a.weaponKey].reduce((n,c)=>n+c.charCodeAt(0),0):0;m.userData.gun.scale.set(1+(variant%3)*.06,1+(variant%2)*.07,.9+(variant%5)*.065);
       e.tag.spr.position.set(0, 2.15 - 0.45 * ck + (1.4 - 2.15) * pk, 1.5 * pk);
       setAvatarWeapon(m,WEAPON_ORDER[a.w]||'ar');

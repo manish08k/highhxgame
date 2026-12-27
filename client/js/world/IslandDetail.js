@@ -35,8 +35,8 @@ export function irregularGeometry(geo,amount,seed){
 function grassGeometry(){
   const p=[],c=[],i=[],r=seeded(801);
   for(let j=0;j<7;j++){
-    const a=r()*Math.PI*2,w=.035+r()*.035,h=.32+r()*.38,x=(r()-.5)*.29,z=(r()-.5)*.29,dx=Math.cos(a),dz=Math.sin(a),k=p.length/3;
-    p.push(x-dx*w,0,z-dz*w,x+dx*w,0,z+dz*w,x-dx*w*.5+dz*.09,h*.58,z-dz*w*.5-dx*.09,x+dx*w*.5+dz*.09,h*.58,z+dz*w*.5-dx*.09,x+dz*.22,h,z-dx*.22);
+    const a=r()*Math.PI*2,w=.018+r()*.021,h=.17+r()*.27,x=(r()-.5)*.29,z=(r()-.5)*.29,dx=Math.cos(a),dz=Math.sin(a),k=p.length/3;
+    p.push(x-dx*w,0,z-dz*w,x+dx*w,0,z+dz*w,x-dx*w*.5+dz*.055,h*.58,z-dz*w*.5-dx*.055,x+dx*w*.5+dz*.055,h*.58,z+dz*w*.5-dx*.055,x+dz*.13,h,z-dx*.13);
     c.push(.58,.61,.49,.58,.61,.49,.82,.85,.70,.82,.85,.70,1,1,.85);
     i.push(k,k+1,k+2,k+2,k+1,k+3,k+2,k+3,k+4);
   }
@@ -47,7 +47,7 @@ export function makeGrass(root,map,quality) {
   const count=quality==='ultra'?190:quality==='high'?105:48,radius=quality==='ultra'?4:3,tile=12;
   const mesh=new THREE.InstancedMesh(grassGeometry(),new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1}),count*(radius*2+1)**2);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;root.add(mesh);
-  const obj=new THREE.Object3D(),col=new THREE.Color(),palette=[0x526d31,0x657e3b,0x85904c,0x8c8048,0x496633].map(h=>new THREE.Color(h));
+  const obj=new THREE.Object3D(),col=new THREE.Color(),palette=[0x70834b,0x768c50,0x859756,0x8a8a54,0x687e43].map(h=>new THREE.Color(h));
   let lastX=Infinity,lastZ=Infinity;
   return cam=>{
     const altitude=cam.y-groundAt(map,cam.x,cam.z);mesh.visible=altitude<40;if(!mesh.visible)return;

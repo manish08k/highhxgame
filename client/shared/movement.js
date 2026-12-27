@@ -60,7 +60,10 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
     const prevY=s.y;
     s.vx=wx*17;s.vz=wz*17;s.vy=-9;
     const lim=map.half-R;
-    s.x=Math.max(-lim,Math.min(lim,s.x+s.vx*dt));s.z=Math.max(-lim,Math.min(lim,s.z+s.vz*dt));s.y+=s.vy*dt;
+    const ox=s.x,oz=s.z;
+    s.x=Math.max(-lim,Math.min(lim,s.x+s.vx*dt));s.z=Math.max(-lim,Math.min(lim,s.z+s.vz*dt));
+    if(blocked(s,STANCE[0].h,map)){s.x=ox;s.z=oz;s.vx=s.vz=0;}
+    s.y+=s.vy*dt;
     let floor=Math.max(0,groundAt(map,s.x,s.z));
     for(const b of nearbyBoxes(map,s.x,s.z,R))if(s.x+R>b.minX&&s.x-R<b.maxX&&s.z+R>b.minZ&&s.z-R<b.maxZ&&prevY>=b.maxY)floor=Math.max(floor,b.maxY);
     if(s.y<=floor){s.y=floor;s.drop=false;s.onGround=true;s.vy=0;}else s.onGround=false;
@@ -112,11 +115,15 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
   }
 
   if (inp.j && s.onGround && s.stance === 0) {
-    // Mantle low cover only when space above it is clear. Shared deterministic validation.
+    // Explicit low-cover vault, only onto the top of a reachable low collider.
+    // Never snap to a wall or roof merely because the capsule overlaps it.
     if(map.big&&mf>0){
-      const nx=s.x+fx*.7,nz=s.z+fz*.7;
-      const b=[...nearbyBoxes(map,nx,nz,R+.2)].find(b=>b.maxY-s.y>.35&&b.maxY-s.y<1.65&&nx+R>b.minX&&nx-R<b.maxX&&nz+R>b.minZ&&nz-R<b.maxZ);
-      if(b){const old=s.y;s.y=b.maxY+.025;if(blocked(s,h,map))s.y=old;else{s.vy=0;s.onGround=true;}}
+      const nx=s.x+fx*.76,nz=s.z+fz*.76;
+      const b=[...nearbyBoxes(map,nx,nz,R+.2)].find(b=>b.maxY-s.y>.35&&b.maxY-s.y<1.35&&nx+R>b.minX&&nx-R<b.maxX&&nz+R>b.minZ&&nz-R<b.maxZ);
+      if(b){
+        const test={...s,x:nx,z:nz,y:b.maxY+.025};
+        if(!blocked(test,h,map)&&Math.max(0,groundAt(map,nx,nz))<=test.y){s.x=nx;s.z=nz;s.y=test.y;s.vy=0;s.onGround=true;return s;}
+      }
     }
     s.vy = PLAYER.jump; s.onGround = false;
   }
@@ -124,23 +131,33 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
 
   if(map.big&&groundAt(map,s.x,s.z)<0){s.vx*=.48;s.vz*=.48;}
   const oldFloor=Math.max(0,groundAt(map,s.x,s.z)), wasGround=s.onGround;
-  s.x += s.vx * dt;
-  for (const b of nearbyBoxes(map,s.x,s.z,R+0.15)) {
-    if (overlaps(s, b, h)) s.x = (s.vx > 0 || (s.vx === 0 && s.x < (b.minX + b.maxX) / 2)) ? b.minX - R : b.maxX + R;
-  }
-  s.z += s.vz * dt;
-  for (const b of nearbyBoxes(map,s.x,s.z,R+0.15)) {
-    if (overlaps(s, b, h)) s.z = (s.vz > 0 || (s.vz === 0 && s.z < (b.minZ + b.maxZ) / 2)) ? b.minZ - R : b.maxZ + R;
-  }
-  s.y += s.vy * dt;
-  s.onGround = false;
-  const ground=Math.max(0,groundAt(map,s.x,s.z));
-  if (s.y <= ground || (wasGround && s.vy<=0 && Math.abs(s.y-oldFloor)<.8 && Math.abs(ground-oldFloor)<.8)) { s.y = ground; if (s.vy < 0) s.vy = 0; s.onGround = true; }
-  for (const b of nearbyBoxes(map,s.x,s.z,R+0.15)) {
-    if (overlaps(s, b, h)) {
-      if (s.vy <= 0) { s.y = b.maxY; s.vy = 0; s.onGround = true; }
-      else { s.y = b.minY - h; s.vy = 0; }
+  // Resolve horizontal movement without teleporting through walls. Step only onto
+  // genuinely low ledges with sufficient headroom; stationary contacts never push.
+  for(const [axis,vel] of [['x','vx'],['z','vz']]){
+    const old=s[axis],previousY=s.y;
+    if(Math.abs(s[vel])<EPS)continue;
+    s[axis]+=s[vel]*dt;
+    const gy=Math.max(0,groundAt(map,s.x,s.z));
+    if(wasGround&&Math.abs(previousY-oldFloor)<.25&&Math.abs(gy-oldFloor)<.8)s.y=gy;
+    if(blocked(s,h,map)){
+      const hits=[...nearbyBoxes(map,s.x,s.z,R+.15)].filter(b=>overlaps(s,b,h));
+      const top=Math.max(...hits.map(b=>b.maxY));
+      if(wasGround&&top>=s.y&&top-s.y<=.31){s.y=top;if(!blocked(s,h,map))continue;}
+      s[axis]=old;s.y=previousY;s[vel]=0;
     }
+  }
+  const prevY=s.y,ground=Math.max(0,groundAt(map,s.x,s.z));
+  const nextY=prevY+s.vy*dt;
+  const colliders=[...nearbyBoxes(map,s.x,s.z,R+.15)].filter(b=>s.x+R>b.minX+EPS&&s.x-R<b.maxX-EPS&&s.z+R>b.minZ+EPS&&s.z-R<b.maxZ-EPS);
+  s.onGround=false;
+  if(s.vy<=0){
+    let support=ground;
+    for(const b of colliders)if(prevY>=b.maxY-EPS&&nextY<=b.maxY+EPS)support=Math.max(support,b.maxY);
+    if(nextY<=support+EPS){s.y=support;s.vy=0;s.onGround=true;}else s.y=nextY;
+  }else{
+    let ceiling=Infinity;
+    for(const b of colliders)if(prevY+h<=b.minY+EPS&&nextY+h>=b.minY-EPS)ceiling=Math.min(ceiling,b.minY-h);
+    if(nextY>=ceiling){s.y=ceiling;s.vy=0;}else s.y=nextY;
   }
   const lim = map.half - R;
   if (s.x < -lim) s.x = -lim; else if (s.x > lim) s.x = lim;

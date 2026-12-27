@@ -1,3 +1,4 @@
+import {nearbyBoxes,rayWorld} from '../../shared/maps.js';
 import { ARSENAL, AMMO_NAMES, LOOT_NAMES, VEHICLES, blankInventory, capacity, weight, lootName, weaponFor } from '../../shared/expansion.js';
 const $=id=>document.getElementById(id);
 const d=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -7,16 +8,18 @@ export class BattleGear {
     $('gearBanner').classList.remove('hidden');$('gearInventory').onclick=()=>this.toggle();$('gearPickup').onclick=()=>this.interact();$('gearClose').onclick=()=>this.toggle(false);
     window.addEventListener('keydown',e=>{if(this.open&&(e.code==='KeyK'||e.code==='Escape')){e.preventDefault();this.toggle(false);}});
   }
-  update(s){this.rows=s.items||[];this.vehicles=s.vehicles||[];this.players=s.p||[];if(this.open&&performance.now()-this.last>500){this.last=performance.now();this.draw();}}
+  update(s){if(Array.isArray(s.items))this.rows=s.items;this.vehicles=s.vehicles||[];this.players=s.p||[];if(this.open&&performance.now()-this.last>500){this.last=performance.now();this.draw();}}
   nearby(){
     const st=this.g.local.state;
-    return this.rows.filter(o=>d(st,o)<3.3&&Math.abs(st.y-o.y)<1.8).sort((a,b)=>d(st,a)-d(st,b));
+    return this.rows.filter(o=>{const range=d(st,o);if(range>=3.3||Math.abs(st.y-o.y)>=1.8)return false;
+      return range<.25||rayWorld(this.g.map,st.x,st.y+.65,st.z,(o.x-st.x)/range,0,(o.z-st.z)/range,range)>=range-.15;
+    }).sort((a,b)=>d(st,a)-d(st,b));
   }
   action(action,data={}){this.g.net.interact({action,...data});}
   fixture(){
     const st=this.g.local.state,map=this.g.map;
     const lift=map.lifts?.find(l=>d(st,l)<2.4&&(Math.abs(st.y-l.bottom)<2||Math.abs(st.y-l.top)<2));if(lift)return {action:'lift',id:lift.id,label:'Ride elevator'};
-    const door=map.colliders.find(v=>v.type==='door'&&!map.broken?.has(v.breakId)&&Math.hypot(st.x-(v.minX+v.maxX)/2,st.z-(v.minZ+v.maxZ)/2)<2&&Math.abs(st.y-v.minY)<1.5);return door?{action:'door',id:door.breakId,label:'Open door'}:null;
+    const door=[...nearbyBoxes(map,st.x,st.z,2.5)].find(v=>v.type==='door'&&!map.broken?.has(v.breakId)&&Math.hypot(st.x-(v.minX+v.maxX)/2,st.z-(v.minZ+v.maxZ)/2)<2&&Math.abs(st.y-v.minY)<1.5);return door?{action:'door',id:door.breakId,label:'Open door'}:null;
   }
   interact(){
     const st=this.g.local.state;

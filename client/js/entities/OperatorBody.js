@@ -134,7 +134,7 @@ export function buildOperatorBody(root,look,style,packStyle,color){
 
 function segment(mesh,a,b){temp.subVectors(b,a);const len=temp.length();mesh.position.copy(a);mesh.scale.y=len;mesh.quaternion.setFromUnitVectors(UP,temp.normalize());}
 const A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3();
-export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=false}={}){
+export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=false,phase=0,stride=0,sprint=false}={}){
   const {arms}=model.userData;if(!arms)return;
   for(const arm of arms){
     const s=arm.side;A.set(s*.216,-.008,.018);
@@ -142,7 +142,9 @@ export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=fals
     else if(emote==='wave'&&s===1){B.set(.34,.09,-.035);C.set(.39+Math.sin(time*8)*.09,.43,-.08);}
     else if(emote==='salute'&&s===1){B.set(.36,.14,-.10);C.set(.075,.28,-.12);}
     else if(emote==='victory'){B.set(s*.31,.23,0);C.set(s*.32,.48,-.02);}
-    else if(emote||relaxed){B.set(s*.25,-.27,.015);C.set(s*.22,-.50,-.035);}
+    else if(relaxed&&!emote){const pump=Math.sin(phase+(s===1?Math.PI:0))*stride;
+      B.set(s*.25,-.25,.02+pump*.18);C.set(s*.21,-.47+stride*(sprint?.23:.10)+Math.abs(pump)*.035,-.04+pump*.27-stride*.08);}
+    else if(emote){B.set(s*.25,-.27,.015);C.set(s*.22,-.50,-.035);}
     else if(s===1){B.set(.27,-.20,-.08);C.set(.105,-.20,-.29);}
     else{B.set(-.16,-.24,-.20);C.set(.08,-.12-.12*reload,-.59+.20*reload);}
     segment(arm.u,A,B);segment(arm.f,B,C);arm.elbow.position.copy(B);arm.hand.position.copy(C);arm.hand.quaternion.copy(arm.f.quaternion);
@@ -154,19 +156,35 @@ export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=fals
 export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,drop=false,onGround=true,sprint=false,lean=0,reload=0,aimPitch=0,aimYaw=0,emote='',time=0,relaxed=false}={}){
   const a=model.userData;
   const stride=Math.min(1,speed/(sprint?7:4.8)),walk=Math.sin(phase);
-  const crouchHeight=.32*crouch;
+  const crouchHeight=.31*crouch;
+  const running=onGround&&!drop&&!slide&&prone<.15;
+  const hipY=.92-crouchHeight-(running?.075*stride:0)+(running?.025*Math.cos(phase*2)*stride:0);
   for(let i=0;i<2;i++){
-    const s=i===0?-1:1,cycle=phase+i*Math.PI,g=Math.sin(cycle),leg=a.legs[i],knee=a.knees[i],foot=a.feet[i];
-    leg.scale.y=1;leg.position.y=.92-crouchHeight;
-    let hip=g*.68*stride*(1-.78*prone)+.75*crouch;
-    let bend=-Math.max(0,-Math.cos(cycle))*.67*stride-1.45*crouch;
-    if(!onGround&&!drop){hip=.25+s*.15;bend=-.65;}
+    const s=i===0?-1:1,cycle=phase+i*Math.PI,leg=a.legs[i],knee=a.knees[i],foot=a.feet[i];
+    leg.scale.y=1;leg.position.y=hipY;
+    let hip=0,bend=0;
+    if(running){
+      // Two-link leg IK: during contact the boot moves back at floor level;
+      // during recovery it lifts and swings forward rather than sliding at a fixed height.
+      const t=((cycle/(2*Math.PI))%1+1)%1,contact=sprint?.48:.62;
+      const swing=t<contact?0:(t-contact)/(1-contact);
+      const reach=(sprint?.48:.36)*stride*(1-.58*crouch);
+      const z=t<contact?-reach+2*reach*t/contact:reach*Math.cos(Math.PI*swing);
+      const lift=t<contact?0:Math.sin(Math.PI*swing)*(sprint?.25:.16)*stride;
+      const down=hipY-.135-lift;
+      const l1=.42,l2=.36,d=Math.min(l1+l2-.002,Math.max(.09,Math.hypot(z,down)));
+      bend=-(Math.PI-Math.acos(Math.max(-1,Math.min(1,(l1*l1+l2*l2-d*d)/(2*l1*l2)))));
+      hip=Math.atan2(-z,down)+Math.acos(Math.max(-1,Math.min(1,(l1*l1+d*d-l2*l2)/(2*l1*d))));
+      if(stride<.06&&crouch<.1){hip=0;bend=0;}
+    }else{hip=walk*s*.40*stride*(1-.8*prone)+.7*crouch;bend=-.8*crouch;}
+    if(!onGround&&!drop){hip=.32+s*.17;bend=-.82;}
     if(drop){hip=.24+s*.10;bend=-.34;}
     if(slide>0){hip=1.0+s*.10;bend=-.66;}
-    leg.rotation.set(hip,0,drop?s*.08:0);knee.rotation.x=bend;foot.rotation.x=Math.max(-.32,Math.min(.32,-hip-bend));
+    leg.rotation.set(hip,0,drop?s*.08:0);knee.rotation.x=bend;foot.rotation.x=Math.max(-.9,Math.min(.9,-hip-bend));
   }
-  a.upper.position.y=-crouchHeight+(onGround?Math.abs(walk)*.035*stride:0)+Math.sin(time*2)*.003;
-  a.upper.rotation.set(lean,0,0);
+  a.upper.rotation.set(lean,0,running?walk*.019*stride:0);
+  // Keep the torso connected to the hip pivot when leaning.
+  a.upper.position.set(running?walk*.014*stride:0,hipY-.92+.92*(1-Math.cos(lean)), -.92*Math.sin(lean));
   a.aim.rotation.set(drop?0:aimPitch+Math.PI/2*prone-.32*reload-(sprint?.18:0),drop?0:aimYaw,reload*.17);
-  poseArms(model,{drop,reload,emote,time,relaxed});
+  poseArms(model,{drop,reload,emote,time,relaxed,phase,stride,sprint});
 }

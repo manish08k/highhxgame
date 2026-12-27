@@ -51,7 +51,7 @@ try{
  const a=await open(),b=await open();const c=await ack(a,'createRoom',{mode:'br',maxPlayers:50,bots:0});
  assert.ok(c.ok);assert.equal(c.info.mode,'br');assert.equal(c.info.mapName,'Operation Island');
  assert.ok((await ack(b,'joinRoom',{code:c.code})).ok);
- const skin={c:4,h:5,outfit:'crimson',guns:{ar:'ember',smg:'glacier'},backpack:'rescue',chute:'flame'};const A=await ack(a,'join',{name:'Alpha',skin}),B=await ack(b,'join',{name:'Beta'});assert.ok(A.ok&&B.ok);assert.equal(A.mapRevision,2);assert.equal(A.map,'island');
+ const skin={c:4,h:5,outfit:'crimson',guns:{ar:'ember',smg:'glacier'},backpack:'rescue',chute:'flame'};const A=await ack(a,'join',{name:'Alpha',skin}),B=await ack(b,'join',{name:'Beta'});assert.ok(A.ok&&B.ok);assert.equal(A.mapRevision,3);assert.equal(A.map,'island');
  assert.deepEqual(A.skin,normalizeCosmetics(skin));assert.deepEqual(B.players.find(p=>p.id===A.id).skin,A.skin);a.disconnect();
  const resumed=await open();const R=await ack(resumed,'resume',{code:c.code,id:A.id,token:A.token});assert.ok(R.ok);assert.deepEqual(R.skin,A.skin);
  console.log('  ✓ equipped skins travel through join, other player metadata and reconnection');passed++;

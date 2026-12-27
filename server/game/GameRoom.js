@@ -150,7 +150,7 @@ export class GameRoom {
           } else if (this.mode!=='br' && p.hp < PLAYER.maxHealth && now - p.lastDamageAt > REGEN.delayMs) {
             p.hp = Math.min(PLAYER.maxHealth, p.hp + REGEN.perSec * DT);
           }
-          if (p.state.drop && n===0) stepPlayer(p.state,{yaw:p.state.yaw,pitch:p.state.pitch},DT,this.map);
+          if (p.state.drop&&n===0&&!p.state.plane) stepPlayer(p.state,{yaw:p.state.yaw,pitch:p.state.pitch},DT,this.map);
           if(this.mode==='br'&&!p.state.drop&&this.state==='playing'){if(p.bot)this.gear.botLoot(p,now);if(p.downed&&now>=p.bleedUntil){this.kill(p,p,false,now,'BLEED');continue;}}
           else if (this.mode!=='br' && p.hp < PLAYER.maxHealth) this.tryPickup(p,now);
         } else p.queue.length = 0;
@@ -203,9 +203,20 @@ export class GameRoom {
     this.zone.start(now);this.gear.reset();this.gear.nextDrop=now+90000;this.transport.reset();
     const reverse=Math.random()<.5?1:-1;
     this.flight={start:now,duration:24000,ax:-920*reverse,az:-420*reverse,bx:920*reverse,bz:420*reverse,x:-920*reverse,y:185,z:-420*reverse,yaw:Math.atan2(-1840*reverse,-840*reverse),active:true};
+    // Spread AI deployments over reachable, unobstructed ground sites instead of stacking rooftops.
+    const f=this.flight,dx=f.bx-f.ax,dz=f.bz-f.az,len2=dx*dx+dz*dz;
+    const landings=this.map.spawns.map(([x,z])=>{const t=Math.max(.02,Math.min(.98,((x-f.ax)*dx+(z-f.az)*dz)/len2));return {x,z,t,d:Math.hypot(x-f.ax-dx*t,z-f.az-dz*t),y:groundAt(this.map,x,z)};}).filter(o=>o.d<Math.min(240,(f.y-o.y)*1.55));
+    const used=[];
     for(const p of this.players.values())if(p.alive){
       this.respawn(p,now,false,true,{x:this.flight.x,y:this.flight.y,z:this.flight.z,yaw:this.flight.yaw,plane:true});
       p.jumpAt=now+4000+Math.random()*15000;p.protectedUntil=now+47000;
+      if(p.bot&&landings.length){
+        // Prefer a site far from previously assigned landing points.
+        let best=null,score=-Infinity;
+        for(const o of landings){const gap=used.length?Math.min(...used.map(q=>Math.hypot(o.x-q.x,o.z-q.z))):300;
+          const k=Math.min(gap,250)+Math.random()*35-o.d*.16;if(k>score){score=k;best=o;}}
+        if(best){used.push(best);p.jumpAt=now+best.t*f.duration;p.brain.dropGoal=[best.x,best.z];p.brain.lootGoal=null;p.brain.detour=null;p.brain.avoidUntil=0;}
+      }
     }
     this.brField=this.aliveCount();this.brGroups=this.remainingGroups();
     this.io.to(this.channel).emit('match', { s: 'playing', tl: this.rules.timeLimitMs, map: this.map.id });
@@ -348,7 +359,7 @@ export class GameRoom {
     p.protectedUntil = now + MATCH.protectMs;
     p.queue.length = 0;
     p.bank = 5;
-    p.lastQueuedSeq = 0;
+    p.lastQueuedSeq = 0;p.nextLootSnapshotAt=0;
   }
   hasAway() {
     for (const p of this.players.values()) if (p.away) return true;
@@ -370,12 +381,12 @@ export class GameRoom {
     p.grenades = ['gun','sniper','zombie'].includes(this.variant)?0:2;p.vehicle=null;p.downed=false;p.bleedUntil=0;if(this.gear)this.gear.start(p);
     p.reloadingUntil = 0;
     p.respawnAt = 0;
-    p.lastDamageAt = 0;
+    p.lastDamageAt = 0;p.nextLootSnapshotAt=0;
     p.protectedUntil = now + MATCH.protectMs;
     p.queue.length = 0;
     p.bank = 5;
     p.history.length = 0;
-    if (p.brain) { p.brain.yaw = sp.yaw; p.brain.pitch = 0; p.brain.target = null; p.brain.wp = null; }
+    if (p.brain) { p.brain.yaw = sp.yaw; p.brain.pitch = 0; p.brain.target = null; p.brain.wp = null; p.brain.lootGoal=null;p.brain.detour=null;p.brain.dropGoal=null; }
     if (!silent || this.mode==='br'&&drop) {
       this.toPlayer(p, 'respawn', { x: sp.x, y: p.state.y, z: sp.z, yaw: sp.yaw, drop: !!drop, plane:p.state.plane, unlocked:p.unlocked, armor:p.armor, hp: p.hp, ammo: p.ammo, mags: p.mags, weapon: p.weapon.id, g: p.grenades, inventory:p.inventory, map: this.map.id });
     }
@@ -832,7 +843,10 @@ export class GameRoom {
       const near = [];
       for (const { p, row } of rows) if (all || p === h || (h.team>=0&&h.team===p.team) || Math.hypot(p.state.x - hx, p.state.z - hz) < 320) near.push(row);
       const gr = this.grenades.filter((g) => Math.hypot(g.x - hx, g.z - hz) < 320).map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z)]);
-      this.io.to(h.socketId).volatile.emit('snap', { ...base, gr, p: near, items:this.gear.nearby(h).map(({contents,...o})=>o), vehicles:this.transport.nearby(h) });
+      // Static nearby loot need not be transmitted at the player-motion rate.
+      let items;
+      if(now>=(h.nextLootSnapshotAt||0)){h.nextLootSnapshotAt=now+150;items=this.gear.nearby(h).map(({contents,...o})=>o);}
+      this.io.to(h.socketId).volatile.emit('snap', { ...base, gr, p: near, ...(items?{items}:{}), vehicles:this.transport.nearby(h) });
     }
   }
 }

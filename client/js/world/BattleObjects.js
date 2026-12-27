@@ -44,7 +44,7 @@ export class BattleObjects{
   sync(rows,vehicles,flight,cargo,flags,lifts){
     const update=(map,list,make)=>{const ids=new Set();for(const o of list||[]){ids.add(o.id);let m=map.get(o.id);if(m&&m.userData.paint!==o.paint){this.scene.remove(m);map.delete(o.id);m=null;}if(!m){m=make(o);m.userData.paint=o.paint;map.set(o.id,m);this.scene.add(m);}m.position.set(o.x,o.y+.04,o.z);if(o.yaw!==undefined)m.rotation.y=o.yaw;}
       for(const [id,m] of map)if(!ids.has(id)){this.scene.remove(m);map.delete(id);}};
-    update(this.loot,rows,item);update(this.vehicles,vehicles,vehicle);
+    if(Array.isArray(rows))update(this.loot,rows,item);update(this.vehicles,vehicles,vehicle);
     const air=[];if(flight?.active)air.push({...flight,id:'transport'});if(cargo?.plane)air.push({...cargo.plane,id:'supply'});if(cargo?.drop)air.push({...cargo.drop,id:'crate'});
     update(this.air,air,o=>o.id==='crate'?fallingCrate(o):aircraft());update(this.flags,flags,flag);update(this.lifts,lifts,()=>{const g=new THREE.Group();box(g,2.4,.15,2.4,0,-.13,0,0x75858a);for(const x of [-1.1,1.1])box(g,.08,.95,2.3,x,.45,0,0xa0b1b5);return g;});
   }

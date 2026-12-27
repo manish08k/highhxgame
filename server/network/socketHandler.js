@@ -70,7 +70,7 @@ function joinAck(room, p) {
     tk: room.teamKills,
     alive: p.alive,
     map: room.map.id,
-    mapRevision:room.map.big?2:1, expansionRevision:2, inventory:p.inventory, squad:room.rules.squad,
+    mapRevision:room.map.big?3:1, expansionRevision:3, inventory:p.inventory, squad:room.rules.squad,
     rules: { mode: room.mode, map: room.map.id, maxPlayers: room.rules.maxPlayers, killLimit: room.rules.killLimit, timeMin: Math.round(room.rules.timeLimitMs / 60000), bots: room.rules.bots },
     g: p.grenades,
     host: p.isHost,

@@ -97,7 +97,7 @@ export class Game {
     this.input.onMove = (mx, my) => {
       if (!this.alive||this.local.state.vehicle) return;
       const k = 0.0022 * this.sens * (this.camera.fov / this.baseFov); // slower turning while zoomed
-      this.yaw -= mx * k;
+      this.yaw -= mx * k;this.yaw=Math.atan2(Math.sin(this.yaw),Math.cos(this.yaw));
       this.pitch = clamp(this.pitch - my * k, -1.5, 1.5);
     };
     this.input.onKeyDown = (code) => this.onKey(code);
@@ -720,9 +720,9 @@ export class Game {
       this.minimap.draw(ms);
       if(this.mode==='br'){
         if(this.mapOpen)this.fullMap.draw(ms,true);
-        const loc=this.map.locations.reduce((a,b)=>Math.hypot(b.x-ms.x,b.z-ms.z)<Math.hypot(a.x-ms.x,a.z-ms.z)?b:a);
+        const loc=[...this.map.locations,...(this.map.districts||[])].reduce((a,b)=>Math.hypot(b.x-ms.x,b.z-ms.z)<Math.hypot(a.x-ms.x,a.z-ms.z)?b:a);
         document.getElementById('brWaypoint').textContent=this.marker?'WAYPOINT '+Math.round(Math.hypot(this.marker.x-ms.x,this.marker.z-ms.z))+' m':'';
-        const z=this.zone;ui.updateBR({alive:this.brAlive,zone:z,phase:this.matchState,armor:this.armor,drop:st.drop,plane:st.plane,location:Math.hypot(loc.x-ms.x,loc.z-ms.z)<120?loc.name:'Island wilderness',heading:Math.round((-ms.yaw*180/Math.PI+3600)%360),outside:this.alive&&this.matchState==='playing'&&z&&z[6]&&Math.hypot(st.x-z[0],st.z-z[1])>z[2]});
+        const z=this.zone;ui.updateBR({alive:this.brAlive,zone:z,phase:this.matchState,armor:this.armor,drop:st.drop,plane:st.plane,location:Math.hypot(loc.x-ms.x,loc.z-ms.z)<120?loc.name:'Island wilderness',heading:((Math.round(-ms.yaw*180/Math.PI)%360)+360)%360,outside:this.alive&&this.matchState==='playing'&&z&&z[6]&&Math.hypot(st.x-z[0],st.z-z[1])>z[2]});
       }
     }
 

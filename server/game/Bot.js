@@ -1,5 +1,5 @@
 import { DT } from '../../client/shared/constants.js';
-import { hasLineOfSight, rayWorld } from '../../client/shared/maps.js';
+import { hasLineOfSight, rayWorld, groundAt } from '../../client/shared/maps.js';
 import { eyeOf } from '../../client/shared/movement.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -31,7 +31,7 @@ export class Bot {
     if (!this.aggr && now - p.lastDamageAt > 5000) return null;
     let best = null, bd = this.sight;
     for (const q of room.players.values()) {
-      if (q === p || !q.alive || q.away || now < q.protectedUntil) continue;
+      if (q === p || !q.alive || q.away || q.state.drop || q.state.plane || now < q.protectedUntil) continue;
       if (p.team >= 0 && q.team === p.team) continue;
       const d = Math.hypot(q.state.x - st.x, q.state.z - st.z);
       if (d < bd && hasLineOfSight(room.map, st.x, st.y, st.z, q.state.x, q.state.y, q.state.z)) { best = q; bd = d; }
@@ -44,15 +44,16 @@ export class Bot {
     const map = room.map;
     let cand = null;
     const z = room.zone;
-    if(room.gear&&!p.unlocked){let bd=Infinity;for(const o of room.gear.items.values())if(o.kind==='gun'){const d=Math.hypot(o.x-p.state.x,o.z-p.state.z);if(d<bd){bd=d;cand=[o.x,o.z];}}
-      if(cand&&(!z?.active||z.contains(p.state.x,p.state.z))){
-        const h=map.houses.find(h=>Math.abs(cand[0]-h.x)<h.w/2&&Math.abs(cand[1]-h.z)<h.d/2);
-        if(h&&!(Math.abs(p.state.x-h.x)<h.w/2-0.2&&Math.abs(p.state.z-h.z)<h.d/2+1.8)){
-          const sign=p.state.z>h.z?1:-1;const door=[h.x,h.z+sign*(h.d/2+1.1)];
-          if(Math.hypot(p.state.x-door[0],p.state.z-door[1])>1.5)cand=door;
-        }
-        this.wp=cand;this.wpUntil=now+4000;return;}}
-
+    if(room.gear&&(!z?.active||z.contains(p.state.x,p.state.z))){
+      const st=p.state,empty=!p.unlocked||(!p.ammo&&!p.inventory.ammo[p.weapon.id]);
+      if(empty){
+        const items=room.gear.nearby(p,190).filter(o=>o.kind==='gun'&&(o.key!==p.inventory.guns[p.weapon.id]||!p.unlocked));
+        items.sort((a,b)=>Math.hypot(a.x-st.x,a.z-st.z)+Math.abs(a.y-st.y)*12-Math.hypot(b.x-st.x,b.z-st.z)-Math.abs(b.y-st.y)*12);
+        this.lootGoal=items.find(o=>o.id!==this.failedLoot)||items[0]||null;
+        if(this.lootGoal){this.wp=[this.lootGoal.x,this.lootGoal.z];this.wpUntil=now+18000;return;}
+      }
+    }
+    this.lootGoal=null;
     if (z && z.active && Math.hypot(p.state.x-z.nx,p.state.z-z.nz)>z.nr*.8) cand = [z.nx, z.nz]; // run for the circle
     else if (z && z.active) {
       const inside = [...map.spawns, ...map.packs].filter(([x, zz]) => Math.hypot(x - z.cx, zz - z.cz) < z.r * 0.85);
@@ -71,10 +72,42 @@ export class Bot {
     this.wpUntil = now + (map.big?25000:9000);
   }
 
+  navWaypoint(goal){
+    const st=this.p.state,map=this.room.map;
+    if(!map.big||!goal)return goal;
+    const inside=(h,x,z,pad=0)=>Math.abs(x-h.x)<h.w/2+pad&&Math.abs(z-h.z)<h.d/2+pad;
+    const here=map.houses.find(h=>inside(h,st.x,st.z,.45));
+    const dest=map.houses.find(h=>inside(h,goal[0],goal[1],-.15));
+    // Resolve actual roof landings by moving beyond the nearest edge, never chasing loot below.
+    if(here&&st.y>here.y+2.8&&st.y>=here.y+here.h-.15){
+      const edges=[[here.x-here.w/2-1.4,st.z],[here.x+here.w/2+1.4,st.z],[st.x,here.z-here.d/2-1.4],[st.x,here.z+here.d/2+1.4]];
+      edges.sort((a,b)=>Math.hypot(a[0]-st.x,a[1]-st.z)-Math.hypot(b[0]-st.x,b[1]-st.z));return edges[0];
+    }
+    if(here&&here!==dest){
+      if(Math.abs(st.x-here.x)>.55)return [here.x,st.z];
+      return [here.x,here.z+here.d/2+2];
+    }
+    if(dest&&here!==dest){
+      const front=dest.z+dest.d/2+1.7,back=dest.z-dest.d/2-1.7,side=st.x<dest.x?-1:1,edge=dest.x+side*(dest.w/2+1.8);
+      if(st.z<dest.z-dest.d/2-.5&&Math.abs(st.x-dest.x)<dest.w/2+1.4)return [edge,Math.min(st.z,back)];
+      if(st.z<front-.65&&Math.abs(st.x-dest.x)>dest.w/2+.4)return [edge,front];
+      if(Math.abs(st.x-dest.x)>.65&&st.z>=dest.z+dest.d/2-.3)return [dest.x,front];
+      return [dest.x,dest.z+dest.d*.33];
+    }
+    return goal;
+  }
+
   think(now) {
     const { room, p } = this;
     if (!p.alive || room.state !== 'playing' || p.away || p.queue.length > 2) return;
     const st = p.state;
+    if(st.plane)return;
+    if(st.drop){
+      const goal=this.dropGoal||[st.x,st.z],dx=goal[0]-st.x,dz=goal[1]-st.z,d=Math.hypot(dx,dz);
+      if(d>.25)this.yaw=Math.atan2(-dx,-dz);
+      p.queue.push({seq:++this.seq,f:d>.28?1:0,b:0,l:0,r:0,j:0,s:0,c:0,z:0,yaw:this.yaw,pitch:0});
+      return;
+    }
     if (now >= this.nextScan) {
       this.nextScan = now + 250;
       const t = this.pickTarget(now);
@@ -108,27 +141,38 @@ export class Bot {
       const zz = room.zone;
       if (zz && zz.active && !zz.contains(st.x, st.z) && now > this.zoneCheck) { this.zoneCheck = now + 1500; this.pickWaypoint(now); }
       if(room.variant==='ctf'&&room.flags?.length){const own=room.flags[p.team],enemy=room.flags[1-p.team],goal=enemy.carrier===p.id?own:own.dropped?own:enemy;this.wp=[goal.x,goal.z];this.wpUntil=now+1000;}
-      if (!this.wp || now > this.wpUntil || Math.hypot(this.wp[0] - st.x, this.wp[1] - st.z) < 3) this.pickWaypoint(now);
-      const dx = this.wp[0] - st.x, dz = this.wp[1] - st.z;
+      if (!this.wp || now > this.wpUntil || this.lootGoal&&!room.gear.items.has(this.lootGoal.id) || !this.lootGoal&&Math.hypot(this.wp[0]-st.x,this.wp[1]-st.z)<2) this.pickWaypoint(now);
+      let goal=this.navWaypoint(this.wp);
+      if(this.detour&&now<this.detour.until&&Math.hypot(this.detour.x-st.x,this.detour.z-st.z)>1)goal=[this.detour.x,this.detour.z];else this.detour=null;
+      const dx = goal[0] - st.x, dz = goal[1] - st.z;
       wantYaw = Math.atan2(-dx, -dz);
-      f = 1;
+      f = Math.hypot(dx,dz)>.38&&Math.abs(angDiff(wantYaw,this.yaw))<.65?1:0;
       s = Math.hypot(dx, dz) > 8 ? 1 : 0;
     }
 
-    // obstacle avoidance + unstuck
-    if (f) {
-      const ahead = rayWorld(room.map, st.x, st.y+0.9, st.z, -Math.sin(this.yaw), 0, -Math.cos(this.yaw), 1.4);
-      if (ahead < 1.2 && now > this.avoidUntil) { this.avoidUntil = now + 600; this.avoidDir = Math.random() < 0.5 ? -1 : 1; if (!t) this.pickWaypoint(now); }
+    // Sample clear steering directions when an obstacle is immediately ahead.
+    if(f&&!t&&st.onGround&&now>=this.avoidUntil){
+      const ahead=rayWorld(room.map,st.x,st.y+.75,st.z,-Math.sin(wantYaw),0,-Math.cos(wantYaw),1.3);
+      if(ahead<1.1){
+        let best=null,score=-Infinity;
+        for(const angle of [-1.5,1.5,-.95,.95,-2.2,2.2]){
+          const yaw=wantYaw+angle,d=rayWorld(room.map,st.x,st.y+.8,st.z,-Math.sin(yaw),0,-Math.cos(yaw),4);
+          const k=d-Math.abs(angle)*.35;if(k>score){score=k;best={x:st.x-Math.sin(yaw)*Math.max(.5,d-.3),z:st.z-Math.cos(yaw)*Math.max(.5,d-.3),until:now+1800};}
+        }
+        if(best&&score>1)this.detour=best;
+        this.avoidUntil=now+600;f=0;
+      }
     }
-    if (now < this.avoidUntil && !t) wantYaw += this.avoidDir * 1.3;
-    if (now - this.lastPos.t > 1000) {
-      const moved = Math.hypot(st.x - this.lastPos.x, st.z - this.lastPos.z);
-      if (f && moved < 0.5) { this.jumpUntil = now + 450; this.avoidUntil = now + 800; this.avoidDir = Math.random() < 0.5 ? -1 : 1; this.pickWaypoint(now); }
-      this.lastPos = { x: st.x, z: st.z, t: now };
+    if(now-this.lastPos.t>1800){
+      const moved=Math.hypot(st.x-this.lastPos.x,st.z-this.lastPos.z);
+      if(f&&moved<.65&&!t){
+        if(this.lootGoal)this.failedLoot=this.lootGoal.id;
+        this.lootGoal=null;this.wp=null;this.detour=null;
+      }
+      this.lastPos={x:st.x,z:st.z,t:now};
     }
-    if (now < this.jumpUntil) j = 1;
 
-    this.yaw += clamp(angDiff(wantYaw, this.yaw), -6 * DT, 6 * DT);
+    this.yaw += clamp(angDiff(wantYaw, this.yaw), -6 * DT, 6 * DT);this.yaw=Math.atan2(Math.sin(this.yaw),Math.cos(this.yaw));
     this.pitch += clamp(wantPitch - this.pitch, -4 * DT, 4 * DT);
     p.queue.push({ seq: ++this.seq, f, b, l, r, j, s, c: 0, z: 0, yaw: this.yaw, pitch: clamp(this.pitch, -1.5, 1.5) });
   }

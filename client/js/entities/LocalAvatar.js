@@ -30,7 +30,7 @@ export class LocalAvatar {
     this.mount.add(gun);
     this.model.userData.muzzle.position.copy(source.muzzle.position).multiplyScalar(.8).add(this.mount.position);
   }
-  reset(){this.phase=this.crouch=this.prone=this.lean=this.reload=this.flashUntil=0;this.model.userData.flash.visible=false;}
+  reset(){this.bodyYaw=undefined;this.phase=this.crouch=this.prone=this.lean=this.reload=this.flashUntil=0;this.model.userData.flash.visible=false;}
   flash(now){this.flashUntil=now+75;this.model.userData.flash.visible=true;}
   muzzleWorld(out){this.model.updateMatrixWorld(true);return this.model.userData.muzzle.getWorldPosition(out);}
   update(state,pos,yaw,pitch,dt,now,{visible,drop=false,sprint=false,reloading=false,reloadT=0,weapon,aimYaw=yaw,armed=true}){
@@ -42,10 +42,13 @@ export class LocalAvatar {
     this.prone+=((!drop&&state.stance===2?1:0)-this.prone)*k;
     this.lean+=((state.slide>0?.3:sprint?-.14:0)-this.lean)*k;
     this.reload+=((reloading?Math.sin(Math.PI*Math.min(1,Math.max(0,reloadT))):0)-this.reload)*k;
-    this.phase+=dt*speed*(sprint?2.9:2.3);
-    m.position.set(pos.x,pos.y+.24*this.prone,pos.z);m.rotation.set(-Math.PI/2*this.prone,yaw,0);
-    const relative=Math.atan2(Math.sin(aimYaw-yaw),Math.cos(aimYaw-yaw));
-    poseOperator(m,{phase:this.phase,speed,crouch:this.crouch,prone:this.prone,slide:state.slide,drop,onGround:state.onGround,sprint,lean:this.lean,reload:this.reload,aimPitch:pitch,aimYaw:relative,time:now/1000,relaxed:!armed});
+    this.phase=(this.phase+dt*speed*(sprint?2.15:2.55))%(Math.PI*2);
+    let bodyYaw=yaw;
+    if(!armed&&!drop&&speed>.25&&this.prone<.15)bodyYaw=Math.atan2(-state.vx,-state.vz);
+    this.bodyYaw=this.bodyYaw===undefined?bodyYaw:this.bodyYaw+Math.atan2(Math.sin(bodyYaw-this.bodyYaw),Math.cos(bodyYaw-this.bodyYaw))*k;
+    m.position.set(pos.x,pos.y+.24*this.prone,pos.z);m.rotation.set(-Math.PI/2*this.prone,this.bodyYaw,0);
+    const relative=Math.atan2(Math.sin(aimYaw-this.bodyYaw),Math.cos(aimYaw-this.bodyYaw));
+    poseOperator(m,{phase:this.phase,speed,crouch:this.crouch,prone:this.prone,slide:state.slide,drop,onGround:state.onGround,sprint,lean:this.lean,reload:this.reload,aimPitch:pitch,aimYaw:armed?Math.max(-.8,Math.min(.8,relative)):0,time:now/1000,relaxed:!armed});
     a.chute.visible=drop;this.mount.visible=!drop&&armed;a.flash.visible=!drop&&now<this.flashUntil;
   }
 }

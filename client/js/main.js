@@ -4,7 +4,8 @@ import { AudioManager } from './audio/AudioManager.js';
 import { Game } from './core/Game.js';
 import { SERVER_URL } from './config.js';
 import { LobbyStage } from './ui/LobbyStage.js';
-import { getMap, groundAt } from '../shared/maps.js';
+import { getMap } from '../shared/maps.js';
+import { IslandMap } from './ui/IslandMap.js';
 import { Locker } from './ui/Locker.js';
 import { normalizeCosmetics } from '../shared/cosmetics.js';
 
@@ -122,14 +123,11 @@ function updateModeCard(){
   $('modeDescription').textContent=['br','ranked'].includes(mode)?(['Solo','Duo','Squad'][[1,2,4].indexOf(Number($('optSquad').value))]||'Solo')+' · '+$('optPlayers').value+' combatants':mode==='tdm'?'Team combat · '+$('optPlayers').value+' players':({clash:'First to 4 rounds',gun:'8 weapon tiers',sniper:'Precision-only',ctf:'Capture 3 flags',zombie:'Survive 3 waves',training:'Practice with bots',tournament:'Three-match points series'}[mode]||'Free-for-all')+' · '+$('optPlayers').value+' players';
   const canvas=$('modeCanvas'),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   if(map.big){
-    const im=g.createImageData(w,h),half=map.half;
-    for(let z=0;z<h;z++)for(let x=0;x<w;x++){
-      const y=groundAt(map,(x/w*2-1)*half,(z/h*2-1)*half);
-      const rgb=y<0?[32,79,97]:y<4?[174,156,109]:[65+Math.min(y,70)*.7,103+Math.min(y,70)*.53,70+Math.min(y,70)*.25];
-      const i=(z*w+x)*4;im.data[i]=rgb[0];im.data[i+1]=rgb[1];im.data[i+2]=rgb[2];im.data[i+3]=255;
-    }g.putImageData(im,0,0);
-    g.strokeStyle='#c9bd8a';g.lineWidth=1.4;for(const [[ax,az],[bx,bz]] of map.roads){g.beginPath();g.moveTo((ax/half+1)*w/2,(az/half+1)*h/2);g.lineTo((bx/half+1)*w/2,(bz/half+1)*h/2);g.stroke();}
-    g.fillStyle='#e6e1cc';for(const p of map.locations){g.fillRect((p.x/half+1)*w/2-2,(p.z/half+1)*h/2-2,4,4);}
+    const art=new IslandMap(canvas,map).base;
+    g.fillStyle='#1e4c60';g.fillRect(0,0,w,h);
+    g.drawImage(art,(w-h)/2,0,h,h);
+    $('modeDescription').textContent+=' · '+map.houses.length+' buildings';
+
   }else{
     g.fillStyle='#35464b';g.fillRect(0,0,w,h);g.fillStyle='#aaa68f';
     for(const b of map.colliders)g.fillRect((b.minX/map.half+1)*w/2,(b.minZ/map.half+1)*h/2,Math.max(1,(b.maxX-b.minX)*w/(map.half*2)),Math.max(1,(b.maxZ-b.minZ)*h/(map.half*2)));
@@ -236,7 +234,7 @@ async function deploy() {
   $('joinBtn').disabled = true;
   try {
     const res = await net.join(name, team, token, skin);
-    if(res.expansionRevision!==2||(res.mode==='br'&&res.mapRevision!==2)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
+    if(res.expansionRevision!==3||(res.mode==='br'&&res.mapRevision!==3)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
     stage.stop();ui.screen(null);
     new Game({ net, ui, audio }).start({...res,skin:res.skin||skin});
   } catch (err) {

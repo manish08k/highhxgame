@@ -236,3 +236,27 @@ anti-cheat detection service, full tournament brackets, or player-operated
 training vehicles outside BR. No human-load/production or cross-device mobile
 certification. Existing account storage and client/server deployment requirements
 still apply.
+
+### Operation Island — world rebuild (revision 3)
+This update replaces the sparse settlement layout rather than enlarging empty
+terrain. The 2 × 2 km island now has 10 major locations, 10 satellite hamlets,
+an inland swimmable lake, dense street blocks, multiple building styles, real
+window and door openings, furnished interiors and additional upper-floor loot.
+The server and browser generate the same terrain and collider geometry. Road
+meshes are clipped to the actual heightfield triangles to prevent terrain
+cut-through. The full map (M) shows the real building footprints, grid,
+settlements, flight route, zones and waypoints.
+
+Movement collision only lands on a surface crossed from above; touching a wall
+cannot snap a character to that wall's top. Explicit vaulting remains restricted
+to low reachable obstacles with headroom. Bots receive distributed ground
+landing targets, use entrance routes, and seek nearby accessible weapons.
+Local and remote characters use contact/recovery leg animation, natural
+unarmed arm swing and bounded compass headings. Loot has a spatial index and
+is replicated less frequently than moving players.
+
+Run `npm test` to include the world-rebuild suite (including a deterministic
+60-second 50-participant match simulation). This is still an original
+procedural browser game, not a mocap or AAA art asset pipeline. Real 50-human
+production load, all device GPUs, and prolonged live matches are not certified.
+Both the client and backend must deploy revision 3; stale builds are rejected.
