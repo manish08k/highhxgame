@@ -89,6 +89,8 @@ export class TouchControls {
     btn('scope', 'SCOPE', () => { inp.rightDown = !inp.rightDown; }, null);
     btn('nade', 'NADE', ...tap('KeyG'));
     btn('chat', 'CHAT', () => actions.chat(), null);
+    btn('view', 'VIEW', ...tap('KeyV'));
+    btn('shoulder', 'SIDE', ...tap('KeyX'));
     btn('menu', 'II', () => actions.menu(), null);
   }
 }

@@ -235,3 +235,13 @@ body.br-mode #crosshair.drop{display:none}
 @media(max-width:740px){.locker-content{grid-template-columns:1fr}.locker-preview{min-height:240px}#lockerCanvas{height:240px}.locker-options{max-height:38vh}.locker-head{padding:12px 16px}.locker-head strong{font-size:21px}.locker-tabs{padding:0 6px}.locker-tab{padding:10px 8px;font-size:13px}.locker-foot{padding:10px;flex-wrap:wrap}.locker-free{display:none}.locker-panel{max-height:96dvh}.locker-preview-caption strong{font-size:20px}}
 #lockerWeapon{color:#e2e9e9;background:#1b2932;border:1px solid #44545c;padding:8px;font:600 14px inherit;font-family:inherit}
 #menu .card{max-height:95vh;overflow:auto}
+
+/* Camera mode status and cover feedback. */
+#cameraMode{position:absolute;left:22px;top:282px;font-size:11px;font-weight:700;color:#e1e8e9;background:#13252de0;padding:5px 8px;border-radius:4px;letter-spacing:.07em}
+body.br-mode #cameraMode{top:315px}
+#cameraCover{position:absolute;top:calc(50% + 24px);left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;letter-spacing:.08em;color:#ffaf86;text-shadow:0 1px 4px #111;white-space:nowrap}
+#crosshair.cover i{background:#ff996d}
+#touch .view{right:68px;top:12px;width:48px;height:44px;border-radius:12px}
+#touch .shoulder{right:125px;top:12px;width:48px;height:44px;border-radius:12px}
+body.touch-on #cameraMode{display:none}
+@media(max-width:700px){#cameraMode{left:9px;font-size:10px;top:257px}body.br-mode #cameraMode{top:257px}}

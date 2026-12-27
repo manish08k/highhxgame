@@ -106,3 +106,8 @@ multiplayer. The 50-player simulated room test is not a hosted 50-human load tes
 - Drag the 3D preview to rotate. Press **I** in a match to inspect your equipped weapon; skins have no effect on combat stats.
 - Select graphics before joining: **Low**, **Balanced**, **High** (default) or **Ultra**. The Island uses layered procedural ground, road shoulders, animated water, clouds, foliage, near-camera grass and improved weapon materials. High and Ultra enable tree shadows; Ultra adds denser foliage; choose Balanced or Low on weaker hardware. Changes from pause settings apply on the next match load.
 - Deploy the updated client and server together. No asset downloads or new runtime packages are required.
+
+## Third-person view (TPP)
+Battle Royale defaults to an over-the-shoulder camera; arena modes default to first person. **V** toggles TPP/FPP and **X** changes shoulders. Select either camera in the pause menu; the choice is remembered separately for BR and arena. Mobile players have View and Side controls. Your original, equipped outfit, headwear, backpack, parachute and weapon finishes are visible on your own animated character.
+
+The camera retracts near walls and terrain (switching to first person in tight spaces), and right-click/Q aim or weapon inspection temporarily uses the first-person view before returning to TPP. The centre reticle converges on visible geometry; shots remain server-authoritative and originate at the player's eye, not the displaced camera. A cover warning is shown if the player's aim line is obstructed. TPP is optional for every player.

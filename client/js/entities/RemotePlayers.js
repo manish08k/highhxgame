@@ -205,6 +205,14 @@ export class RemotePlayers {
     const e = this.map.get(id);
     if (e) { e.model.userData.flash.visible = true; e.flashUntil = now + 60; }
   }
+  aimTargets(team) {
+    const targets=[];
+    for(const e of this.map.values()){
+      const last=e.buf.at(-1);
+      if(e.view&&last?.a&&!e.dead&&(team<0||e.info.t!==team))targets.push(e.view);
+    }
+    return targets;
+  }
   getView(id) { const e = this.map.get(id); return e ? e.view : null; }
   setHidden(id, v) { const e = this.map.get(id); if (e) e.specHidden = v; }
   list() {

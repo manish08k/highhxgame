@@ -60,7 +60,7 @@
     <button id="menuFs" class="btn ghost">FULLSCREEN</button>
     <div class="online"><span class="dot"></span><b id="onlineCount">0</b> players online</div>
     <div id="connStatus" class="bad">CONNECTING TO SERVER…</div>
-    <div class="help">WASD move · SHIFT sprint · SPACE jump · LMB fire · R reload · I inspect weapon · M island map · ESC pause</div>
+    <div class="help">WASD move · SHIFT sprint · SPACE jump · LMB fire · R reload · V camera · X shoulder · I inspect · M island map · ESC pause</div>
   </div>
 </section>
 
@@ -124,6 +124,7 @@
   <div id="quick" class="hidden"></div>
   <div id="crosshair"><i></i><i></i><i></i><i></i></div>
   <div id="hitmarker"></div>
+  <div id="cameraMode"></div><div id="cameraCover" class="hidden">SHOT BLOCKED BY COVER</div>
   <div id="dmgOverlay"></div>
   <div id="dmgDir"></div>
   <div class="stats"><div><small>KILLS</small><b id="kCount">0</b></div><div><small id="secondaryStat">DEATHS</small><b id="dCount">0</b></div></div>
@@ -155,6 +156,7 @@
     <button id="resumeBtn" class="btn primary">RESUME</button>
     <label>SENSITIVITY <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
     <label>FIELD OF VIEW <input id="fov" type="range" min="60" max="100" step="1" value="75"></label>
+    <label>CAMERA <select id="cameraView"><option value="tpp">THIRD PERSON (TPP)</option><option value="fpp">FIRST PERSON (FPP)</option></select></label>
     <label>GRAPHICS <select id="quality"><option value="low">LOW — performance</option><option value="balanced">BALANCED</option><option value="high">HIGH — detailed nature</option><option value="ultra">ULTRA — dense foliage and shadows</option></select></label>
     <label>VOLUME <input id="vol" type="range" min="0" max="1" step="0.05" value="0.6"></label>
     <button id="fsBtn" class="btn ghost">FULLSCREEN</button>
