@@ -156,6 +156,13 @@ export class Bot {
       if(room.variant==='ctf'&&room.flags?.length){const own=room.flags[p.team],enemy=room.flags[1-p.team],goal=enemy.carrier===p.id?own:own.dropped?own:enemy;this.wp=[goal.x,goal.z];this.wpUntil=now+1000;}
       if (!this.wp || now > this.wpUntil || this.lootGoal&&!room.gear.items.has(this.lootGoal.id) || !this.lootGoal&&Math.hypot(this.wp[0]-st.x,this.wp[1]-st.z)<2) this.pickWaypoint(now);
       let goal=this.navWaypoint(this.wp);
+      // Replan at a bounded cadence. Use the mesh only for close, obstructed routes;
+      // existing long-distance waypoints and roof exits remain available.
+      if(room.navMesh&&st.onGround&&!st.swim&&Math.hypot(goal[0]-st.x,goal[1]-st.z)<36){
+        if(now>=(this.navAt||0)){this.navAt=now+1800+Math.random()*400;const path=room.navMesh.path(st,{x:goal[0],z:goal[1]});this.navPath=path?.length>1?path:null;}
+        while(this.navPath?.length&&Math.hypot(this.navPath[0].x-st.x,this.navPath[0].z-st.z)<.65)this.navPath.shift();
+        if(this.navPath?.length)goal=[this.navPath[0].x,this.navPath[0].z];
+      }else this.navPath=null;
       if(this.detour&&now<this.detour.until&&Math.hypot(this.detour.x-st.x,this.detour.z-st.z)>1)goal=[this.detour.x,this.detour.z];else this.detour=null;
       const dx = goal[0] - st.x, dz = goal[1] - st.z;
       wantYaw = Math.atan2(-dx, -dz);

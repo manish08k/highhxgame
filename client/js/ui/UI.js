@@ -209,11 +209,12 @@ export class UI {
     $('goWinner').textContent = m.w ? `${m.w.n} (${m.w.k} kills)` : '—';
     this._board($('goBody'), m.board, meId);
     $('gameover').classList.remove('hidden');
+    $('goCount').parentElement.classList.toggle('hidden',!!m.tournament);
     const end = performance.now() + m.restartIn;
     clearInterval(this.goTimer);
     const tick = () => { $('goCount').textContent = String(Math.max(0, Math.ceil((end - performance.now()) / 1000))); };
     tick();
-    this.goTimer = setInterval(tick, 200);
+    if(!m.tournament)this.goTimer = setInterval(tick, 200);
   }
   hideGameOver() { clearInterval(this.goTimer); $('gameover').classList.add('hidden'); }
   showDisconnected(msg = '') { $('disconnectMsg').textContent = msg; $('disconnect').classList.remove('hidden'); }

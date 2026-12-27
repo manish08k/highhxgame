@@ -1,0 +1,29 @@
+# Local two-region routing demonstration; not geographically distributed.
+services:
+  west:
+    image: node:22-alpine
+    working_dir: /app
+    volumes: ["..:/app:ro", "west_modules:/app/node_modules", "west_data:/data"]
+    command: sh -c "npm ci --omit=dev && npm start"
+    ports: ["4101:3000"]
+    environment:
+      HX_REGION: west
+      HX_REGIONS: '[{"id":"west","label":"West demo","url":"http://localhost:4101"},{"id":"east","label":"East demo","url":"http://localhost:4102"}]'
+      AUTH_SECRET: "${AUTH_SECRET:?Set a long shared secret}"
+      DATA_DIR: /data
+  east:
+    image: node:22-alpine
+    working_dir: /app
+    volumes: ["..:/app:ro", "east_modules:/app/node_modules", "east_data:/data"]
+    command: sh -c "npm ci --omit=dev && npm start"
+    ports: ["4102:3000"]
+    environment:
+      HX_REGION: east
+      HX_REGIONS: '[{"id":"west","label":"West demo","url":"http://localhost:4101"},{"id":"east","label":"East demo","url":"http://localhost:4102"}]'
+      AUTH_SECRET: "${AUTH_SECRET:?Set a long shared secret}"
+      DATA_DIR: /data
+volumes:
+  west_modules:
+  east_modules:
+  west_data:
+  east_data:

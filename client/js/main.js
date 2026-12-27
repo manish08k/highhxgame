@@ -1,3 +1,6 @@
+import {preloadGait} from './entities/MotionCapture.js';
+import {preloadShell} from './entities/SkeletalShell.js';
+import {replayViewer} from './ui/ReplayView.js';
 import { Network } from './net/Network.js';
 import { UI } from './ui/UI.js';
 import { AudioManager } from './audio/AudioManager.js';
@@ -15,7 +18,9 @@ const net = new Network();
 const $ = (id) => document.getElementById(id);
 
 // ---------------- accounts ----------------
-let token = localStorage.getItem('hx_token') || null;
+const localDefault=window.HIGHHX_SERVER_URL||'https://highhxgame-server.onrender.com';
+const tokenKey=SERVER_URL===localDefault?'hx_token':'hx_token:'+SERVER_URL;
+let token = localStorage.getItem(tokenKey) || null;
 let profile = null;
 
 async function api(path, method = 'GET', body, auth) {
@@ -39,7 +44,7 @@ function setProfile(p) {
 async function loadMe() {
   if (!token || profile) return;
   try { setProfile((await api('/api/me', 'GET', null, token)).profile); }
-  catch (e) { if (e.status === 401) { token = null; localStorage.removeItem('hx_token'); } } // keep token on network errors
+  catch (e) { if (e.status === 401) { token = null; localStorage.removeItem(tokenKey); } } // keep token on network errors
 }
 async function auth(kind) {
   const name = $('accUser').value.trim(), password = $('accPass').value;
@@ -47,7 +52,7 @@ async function auth(kind) {
   try {
     const j = await api(`/api/${kind}`, 'POST', { name, password });
     token = j.token;
-    localStorage.setItem('hx_token', token);
+    localStorage.setItem(tokenKey, token);
     $('accPass').value = '';
     setProfile(j.profile);
     ui.acctMsg(kind === 'register' ? 'Account created!' : 'Welcome back!', true);
@@ -61,7 +66,7 @@ $('lbRegion').onchange=showTop;$('lbSetRegion').onclick=async()=>{if(!token||!$(
 $('loginBtn').onclick = () => auth('login');
 $('regBtn').onclick = () => auth('register');
 $('accPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') auth('login'); });
-$('logoutBtn').onclick = () => { token = null; localStorage.removeItem('hx_token'); setProfile(null); $('username').value = ''; ui.acctMsg(''); };
+$('logoutBtn').onclick = () => { token = null; localStorage.removeItem(tokenKey); setProfile(null); $('username').value = ''; ui.acctMsg(''); };
 $('lbBtn').onclick = showTop;
 $('lbBtn0').onclick = showTop;
 $('lbClose').onclick = () => ui.hideLeaderboard();
@@ -146,6 +151,7 @@ function roomOptions() {
 // ---------------- cosmetic locker ----------------
 let skin=normalizeCosmetics();
 try{skin=normalizeCosmetics(JSON.parse(localStorage.getItem('hx_skin')||'{}'));}catch(_){}
+await Promise.race([Promise.all([preloadShell(),preloadGait()]),new Promise(resolve=>setTimeout(resolve,5000))]);
 const stage=new LobbyStage(skin);
 const locker=new Locker(skin,s=>{skin=s;localStorage.setItem('hx_skin',JSON.stringify(s));stage.setSkin(s);});
 stage.show('menuStageHost');
@@ -156,6 +162,22 @@ $('playNav').onclick=()=>$('hqPlayPanel').scrollIntoView({block:'nearest',behavi
 $('profileNav').onclick=()=>$('hqAccount').classList.remove('hidden');
 $('settingsNav').onclick=()=>$('hqSettings').classList.remove('hidden');
 $('leaderNav').onclick=showTop;
+$('replaysNav').onclick=()=>replayViewer().open();
+let bracketTimer=null,bracket=null;
+function bracketView(t){bracket=t;$('bracketCode').value=t.id;localStorage.setItem('hx_bracket:'+SERVER_URL,t.id);$('bracketStatus').textContent=t.id+' · '+t.status.toUpperCase()+' · '+t.entrants.length+'/'+t.size+' entrants'+(t.winner?' · CHAMPION: '+t.winner:'')+(t.error?' · '+t.error:'');
+  $('bracketStart').classList.toggle('hidden',!(t.canStart&&t.status==='registration'&&t.entrants.length===t.size));const el=$('bracketRounds');el.replaceChildren();
+  if(!t.rounds.length){for(const name of t.entrants){const p=document.createElement('p');p.textContent=name;el.append(p);}return;}
+  t.rounds.forEach((round,i)=>{const col=document.createElement('div');col.className='bracket-round';const h=document.createElement('h3');h.textContent=i===Math.log2(t.size)-1?'Final':'Round '+(i+1);col.append(h);
+    for(const m of round){const card=document.createElement('div');card.className='bracket-duel';const a=document.createElement('span'),b=document.createElement('span'),status=document.createElement('small');a.textContent=m.a;b.textContent=m.b;status.textContent=m.winner?'Winner: '+m.winner+' · '+m.reason:m.state;card.append(a,b,status);
+      if(m.room){const btn=document.createElement('button');btn.className='btn primary';btn.textContent='Join duel';btn.onclick=async()=>{const name=validName();if(!name)return;try{enterLobby(await net.joinRoom(m.room));$('bracketDialog').classList.add('hidden');await deploy();}catch(e){$('bracketStatus').textContent=e.message;}};card.append(btn);}
+      if(m.replayId){const btn=document.createElement('button');btn.className='btn ghost';btn.textContent='Replay';btn.onclick=()=>replayViewer().open(m.replayId);card.append(btn);}col.append(card);}
+    el.append(col);
+  });
+}
+async function bracketAction(action){if(!token){$('bracketStatus').textContent='Sign in first';return;}const id=$('bracketCode').value.trim().toUpperCase();try{const t=action==='create'?await api('/api/tournaments','POST',{size:Number($('bracketSize').value)},token):await api('/api/tournaments/'+encodeURIComponent(id)+(action==='get'?'':'/'+action),action==='get'?'GET':'POST',action==='get'?null:{},token);bracketView(t);}catch(e){$('bracketStatus').textContent=e.message;}}
+$('bracketNav').onclick=()=>{$('bracketDialog').classList.remove('hidden');$('bracketCode').value=localStorage.getItem('hx_bracket:'+SERVER_URL)||'';if($('bracketCode').value)bracketAction('get');clearInterval(bracketTimer);bracketTimer=setInterval(()=>{if(!$('bracketDialog').classList.contains('hidden')&&$('bracketCode').value)bracketAction('get');},5000);};
+$('bracketCreate').onclick=()=>bracketAction('create');$('bracketJoin').onclick=()=>bracketAction('join');$('bracketStart').onclick=()=>bracketAction('start');$('bracketRefresh').onclick=()=>bracketAction('get');
+
 function socialView(){const e=$('socialContent');e.replaceChildren();if(!profile){e.textContent='Sign in through Profile to use friends and clans.';return;}const s=profile.social||{};for(const [label,value] of [['Friends',s.friends],['Requests received',s.incoming],['Requests sent',s.outgoing],['Clan',s.clan?[s.clan.name+' · '+s.clan.founder]:[]]]){const p=document.createElement('p');p.textContent=label+': '+(value?.join(', ')||'None');e.append(p);}
   const mail=document.createElement('div');mail.className='social-mail';for(const m of (s.mail||[]).slice().reverse()){const line=document.createElement('p');line.textContent=m.from+' → '+m.to+' · '+(m.kind==='invite'?'Room invite: ': '')+m.text;mail.append(line);
     if(m.kind==='invite'&&m.to===profile.name){const b=document.createElement('button');b.className='btn ghost';b.textContent='Join '+m.text;b.onclick=()=>{$('codeInput').value=m.text;$('hqSocial').classList.add('hidden');joinByCode();};mail.append(b);}
@@ -169,7 +191,7 @@ $('shopNav').onclick=()=>locker.open('outfit');
 $('socialAction').onchange=()=>{$('socialExtra').hidden=!['message','invite'].includes($('socialAction').value);};
 $('socialApply').onclick=async()=>{const msg=$('socialStatus');if(!token){msg.textContent='Sign in first';return;}try{const res=await api('/api/social','POST',{action:$('socialAction').value,name:$('socialName').value,extra:$('socialExtra').value},token);setProfile(res.profile);socialView();msg.textContent='Updated';}catch(e){msg.textContent=e.message;}};
 for(const b of document.querySelectorAll('[data-close-hq]'))b.onclick=()=>$(b.dataset.closeHq).classList.add('hidden');
-window.addEventListener('keydown',e=>{if(e.key==='Escape')for(const id of ['hqAccount','hqSettings','hqSocial','hqMissions'])$(id).classList.add('hidden');});
+window.addEventListener('keydown',e=>{if(e.key==='Escape')for(const id of ['hqAccount','hqSettings','hqSocial','hqMissions','bracketDialog'])$(id).classList.add('hidden');});
 let presets=[];try{const raw=JSON.parse(localStorage.getItem('hx_presets')||'[]');if(Array.isArray(raw))presets=raw.slice(0,3);}catch(_){}
 $('presetSave').onclick=()=>{const slot=Number($('presetSlot').value);presets[slot]=normalizeCosmetics(skin);localStorage.setItem('hx_presets',JSON.stringify(presets));$('presetStatus').textContent='Saved slot '+(slot+1);};
 $('presetLoad').onclick=()=>{const slot=Number($('presetSlot').value);if(!presets[slot]){$('presetStatus').textContent='This slot is empty';return;}locker.skin=normalizeCosmetics(presets[slot]);locker.save();$('presetStatus').textContent='Loaded slot '+(slot+1);};
@@ -223,6 +245,7 @@ $('username').addEventListener('keydown', (e) => {
 
 $('copyBtn').onclick = async () => {
   const invite = new URL(location.href);
+  if(SERVER_URL)invite.searchParams.set('server',SERVER_URL);
   invite.searchParams.set('room',$('roomCode').textContent);
   const link=invite.href;
   try { await navigator.clipboard.writeText(link); $('copyBtn').textContent = 'COPIED!'; }
@@ -239,13 +262,32 @@ async function deploy() {
   $('joinBtn').disabled = true;
   try {
     const res = await net.join(name, team, token, skin);
-    if(res.expansionRevision!==4||(res.mode==='br'&&res.mapRevision!==3)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
+    if(res.expansionRevision!==5||(res.mode==='br'&&res.mapRevision!==3)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
     stage.stop();ui.screen(null);
-    new Game({ net, ui, audio }).start({...res,skin:res.skin||skin});
+    await new Game({ net, ui, audio }).start({...res,skin:res.skin||skin});
   } catch (err) {
-    ui.screen('lobby');stage.show('lobbyStageHost');
+    net.leaveRoom();ui.screen('lobby');stage.show('lobbyStageHost');
     ui.lobbyError(err.message);
     $('joinBtn').disabled = false;
   }
 }
 $('joinBtn').onclick=deploy;
+
+const rendererSelect=$('menuRenderer');rendererSelect.value=localStorage.getItem('hx_renderer')==='webgpu'?'webgpu':'webgl';rendererSelect.onchange=()=>localStorage.setItem('hx_renderer',rendererSelect.value);
+const params=new URLSearchParams(location.search);if(params.get('replay'))replayViewer().open(params.get('replay'));
+if(params.has('gpuFallback')){$('regionStatus').textContent='WebGPU rendering failed; switched to WebGL.';$('hqSettings').classList.remove('hidden');}
+
+// Region changes are explicit and reconnect to the selected server.
+let regionDirectory=[];
+async function measureRegions(){
+  const status=$('regionStatus'),select=$('regionSelect');status.textContent='Measuring server latency…';
+  try{
+    const directory=await fetch(SERVER_URL+'/api/regions',{cache:'no-store',signal:AbortSignal.timeout(7000)}).then(r=>{if(!r.ok)throw Error('Region directory unavailable');return r.json();});
+    regionDirectory=await Promise.all((directory.regions||[]).map(async region=>{const start=performance.now();try{const response=await fetch(region.url+'/health',{cache:'no-store',signal:AbortSignal.timeout(5000)});const data=await response.json();return {...region,ms:response.ok&&data.ok&&data.region===region.id?Math.round(performance.now()-start):null};}catch{return {...region,ms:null};}}));
+    select.replaceChildren(new Option('Current server · '+directory.region,''));
+    for(const region of regionDirectory.sort((a,b)=>(a.ms??Infinity)-(b.ms??Infinity))){const option=new Option(region.label+' · '+(region.ms===null?'unavailable':region.ms+' ms'),region.id);option.disabled=region.ms===null;select.add(option);}
+    status.textContent=regionDirectory.length?'Choose a reachable server. HTTP latency is approximate.':'Only this server is configured.';
+  }catch(e){status.textContent=e.message;}
+}
+$('regionRefresh').onclick=measureRegions;
+$('regionApply').onclick=()=>{const target=regionDirectory.find(r=>r.id===$('regionSelect').value&&r.ms!==null);if(!target)return;const url=new URL(location.href);url.searchParams.set('server',target.url);url.searchParams.delete('room');url.searchParams.delete('replay');location.href=url.href;};

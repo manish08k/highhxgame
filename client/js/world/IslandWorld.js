@@ -1,3 +1,4 @@
+import {compatibleSky} from './CompatibleSky.js';
 import * as THREE from 'three';
 import { TERRAIN_STEP, roadDistance, roadClearance, seeded } from '../../shared/island.js';
 import { groundAt } from '../../shared/maps.js';
@@ -25,8 +26,9 @@ function texture(kind='terrain') {
 }
 // World-size surface mapping across differently sized box instances. This keeps
 // plaster, timber planks and roofing at plausible scale instead of stretching.
-function tiledMaterial(kind,size){
+function tiledMaterial(kind,size,backend){
   const m=mat(0xffffff,{map:texture(kind),emissive:0xb7b3a4,emissiveIntensity:kind==='roof'?.15:.045});
+  if(backend==='webgpu'){m.map.repeat.set(3,3);return m;}
   m.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec3 vTileP; varying vec3 vTileN;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -49,9 +51,9 @@ function tiledMaterial(kind,size){
   m.customProgramCacheKey=()=>kind+':'+size;
   return m;
 }
-export function buildIslandWorld(scene,map,quality='high') {
+export function buildIslandWorld(scene,map,quality='high',backend='webgl') {
   const root=new THREE.Group();scene.add(root);scene.fog=new THREE.Fog(0xc4d6de,430,1850);
-  const sky=new THREE.Mesh(new THREE.SphereGeometry(2800,40,24),new THREE.ShaderMaterial({
+  const sky=backend==='webgpu'?compatibleSky(2800,0x377dc0,0xd6e6eb):new THREE.Mesh(new THREE.SphereGeometry(2800,40,24),new THREE.ShaderMaterial({
     side:THREE.BackSide,depthWrite:false,fog:false,
     uniforms:{top:{value:new THREE.Color(0x377dc0)},horizon:{value:new THREE.Color(0xd6e6eb)}},
     vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -192,13 +194,13 @@ export function buildIslandWorld(scene,map,quality='high') {
   }
   const glassMat=mat(0x83c0cc,{transparent:true,opacity:.32,roughness:.2,depthWrite:false}),solidMat=mat(0xffffff);
   for(const [key,items] of breakGroups){const mesh=instances(root,boxGeo.clone(),key.startsWith('glass')?glassMat:solidMat,items,false);items.forEach((o,i)=>{const matrix=new THREE.Matrix4();mesh.getMatrixAt(i,matrix);breakables.set(o.id,{mesh,i,matrix,hidden:false});});}
-  natureChunks(root,boxGeo.clone(),tiledMaterial('wall',3.5),build,true);
-  natureChunks(root,boxGeo.clone(),tiledMaterial('roof',3.2),roofBuild,true);
+  natureChunks(root,boxGeo.clone(),tiledMaterial('wall',3.5,backend),build,true);
+  natureChunks(root,boxGeo.clone(),tiledMaterial('roof',3.2,backend),roofBuild,true);
   natureChunks(root,boxGeo.clone(),mat(0xffffff),pavement);
-  natureChunks(root,boxGeo.clone(),tiledMaterial('floor',3.1),interior);
-  natureChunks(root,boxGeo.clone(),tiledMaterial('wall',3.5),furniture,true);natureChunks(root,boxGeo.clone(),mat(0xffffff),furnitureDetail);
+  natureChunks(root,boxGeo.clone(),tiledMaterial('floor',3.1,backend),interior);
+  natureChunks(root,boxGeo.clone(),tiledMaterial('wall',3.5,backend),furniture,true);natureChunks(root,boxGeo.clone(),mat(0xffffff),furnitureDetail);
   natureChunks(root,boxGeo.clone(),mat(0xffffff),trim);
-  natureChunks(root,boxGeo.clone(),tiledMaterial('wall',3.5),facades);
+  natureChunks(root,boxGeo.clone(),tiledMaterial('wall',3.5,backend),facades);
   natureChunks(root,boxGeo.clone(),mat(0xffffff),roofs,true);
   const ladderParts=[];for(const l of map.ladders||[]){for(const x of [-.38,.38])ladderParts.push({x:l.x+x,y:(l.bottom+l.top)/2,z:l.z,w:.065,h:l.top-l.bottom,d:.065,color:0xb3b7ad});for(let y=l.bottom+.3;y<l.top;y+=.36)ladderParts.push({x:l.x,y,z:l.z,w:.76,h:.055,d:.075,color:0xb3b7ad});}instances(root,boxGeo.clone(),mat(0xffffff,{metalness:.28}),ladderParts);
   // Airfield runway and markings.
@@ -247,7 +249,7 @@ export function buildIslandWorld(scene,map,quality='high') {
   const rr=seeded(3512),drops=Array.from({length:rainCount},()=>[rr()*50-25,rr()*18,rr()*50-25]);
   function updateWeather(cam,now,timeLeft=960000){
     const phase=Math.floor(Math.max(0,960000-timeLeft)/180000)%3;
-    if(phase!==weather){weather=phase;sun.intensity=[2.35,1.4,.85][phase];hemi.intensity=[1.55,1.45,1.25][phase];sun.color.setHex([0xffedd0,0xc9d9e6,0xeabe8c][phase]);sky.material.uniforms.top.value.setHex([0x377dc0,0x6a818e,0x536e92][phase]);sky.material.uniforms.horizon.value.setHex([0xd6e6eb,0xb5c5ca,0xe7ba9a][phase]);scene.fog.color.setHex([0xc4d6de,0xa9bbc0,0xc4b0a4][phase]);scene.fog.near=[430,100,260][phase];scene.fog.far=[1850,680,1150][phase];rain.visible=phase===1&&rainCount>0;}
+    if(phase!==weather){weather=phase;sun.intensity=[2.35,1.4,.85][phase];hemi.intensity=[1.55,1.45,1.25][phase];sun.color.setHex([0xffedd0,0xc9d9e6,0xeabe8c][phase]);const top=[0x377dc0,0x6a818e,0x536e92][phase],hor=[0xd6e6eb,0xb5c5ca,0xe7ba9a][phase];if(sky.userData.setColors)sky.userData.setColors(top,hor);else{sky.material.uniforms.top.value.setHex(top);sky.material.uniforms.horizon.value.setHex(hor);}scene.fog.color.setHex([0xc4d6de,0xa9bbc0,0xc4b0a4][phase]);scene.fog.near=[430,100,260][phase];scene.fog.far=[1850,680,1150][phase];rain.visible=phase===1&&rainCount>0;}
     if(rain.visible){rain.position.copy(cam);for(let i=0;i<drops.length;i++){const a=drops[i],y=(a[1]-now*.011)%18;const h=(y+18)%18-7,k=i*6;rainPos[k]=a[0];rainPos[k+1]=h;rainPos[k+2]=a[2];rainPos[k+3]=a[0]+.12;rainPos[k+4]=h-.54;rainPos[k+5]=a[2];}rainGeo.attributes.position.needsUpdate=true;}
   }
   return {root,sky,sun,packs,loot,updateZone,updateBroken(ids){for(const [id,o] of breakables){const hidden=ids.has(id);if(hidden===o.hidden)continue;o.hidden=hidden;o.mesh.setMatrixAt(o.i,hidden?new THREE.Matrix4().makeScale(0,0,0):o.matrix);o.mesh.instanceMatrix.needsUpdate=true;}},updateVisuals(cam,now,timeLeft){updateGrass(cam);waves.offset.set(now*.000012,now*.000008);updateWeather(cam,now,timeLeft);},dispose(){scene.remove(root);const gs=new Set(),ms=new Set();root.traverse(o=>{if(o.geometry)gs.add(o.geometry);if(o.material)for(const m of [].concat(o.material))ms.add(m);});gs.forEach(g=>g.dispose());const textures=new Set();ms.forEach(m=>{if(m.map)textures.add(m.map);if(m.bumpMap)textures.add(m.bumpMap);m.dispose();});textures.forEach(t=>t.dispose());sun.shadow.dispose();}};

@@ -12,6 +12,8 @@ import { VOICE_LINES } from '../../client/shared/chat.js';
 import { Player } from './Player.js';
 import { SpawnManager } from './SpawnManager.js';
 import { hitscan } from './hitscan.js';
+import { ReplayRecorder } from './Replay.js';
+import { NavMesh } from './NavMesh.js';
 import { Bot } from './Bot.js';
 import { Zone } from './Zone.js';
 const WARMUP_MS = 40000;
@@ -51,7 +53,7 @@ export class GameRoom {
     this.channel = `room:${code}`;
     this.rules = rules;
     this.mode = rules.mode;this.variant=rules.variant||'standard';this.round=1;this.roundAt=0;this.flight=null;this.tourney={};
-    this.map = matchMap(MAPS[rules.map]);this.breakHealth=new Map();
+    this.map = matchMap(MAPS[rules.map]);this.navMesh=new NavMesh(this.map);this.breakHealth=new Map();
     this.teamKills = [0, 0];
     this.players = new Map();
     this.spawns = new SpawnManager();
@@ -162,7 +164,7 @@ export class GameRoom {
       }
     }
 
-    if(this.state==='playing'){if(this.variant==='ctf')this.stepFlags(now);this.stepGrenades(now);this.stepProjectiles(now);this.gear?.tick(now);if(this.mode==='br'&&this.brField>1&&this.brGroups>1&&this.remainingGroups()<=1)this.endMatch(now);}
+    if(this.state==='playing'){if(this.replayVault&&humans){this.recorder||=new ReplayRecorder(this,now);this.recorder.sample(now);}if(this.variant==='ctf')this.stepFlags(now);this.stepGrenades(now);this.stepProjectiles(now);this.gear?.tick(now);if(this.mode==='br'&&this.brField>1&&this.brGroups>1&&this.remainingGroups()<=1)this.endMatch(now);}
 
     if (now - this.lastSnapAt >= 1000 / SNAPSHOT_RATE - 2) {
       this.lastSnapAt = now;
@@ -195,9 +197,12 @@ export class GameRoom {
     }
     else if(d.action==='marker'&&p.alive&&p.team>=0&&Number.isFinite(d.x)&&Number.isFinite(d.z)&&Math.abs(d.x)<=this.map.half&&Math.abs(d.z)<=this.map.half){for(const q of this.players.values())if(q.team===p.team&&!q.bot)this.toPlayer(q,'teamMarker',{id:p.id,name:p.name,x:d.x,z:d.z});}
   }
-  timeLeft(now = Date.now()) { return Math.max(0, (this.state === 'warmup' ? this.startAt : this.matchEndsAt) - now); }
+  timeLeft(now = Date.now()) { if(this.state==='waiting'||this.state==='over')return 0;return Math.max(0, (this.state === 'warmup' ? this.startAt : this.matchEndsAt) - now); }
+
+  beginRecording(now){if(this.replayVault&&this.humanCount()){this.recorder=new ReplayRecorder(this,now);this.recorder.sample(now,true);}}
 
   beginBR(now) {
+    this.recorder=null;
     this.state = 'playing';
     this.matchEndsAt = now + this.rules.timeLimitMs;
     this.zone.reset();
@@ -220,6 +225,7 @@ export class GameRoom {
       }
     }
     this.brField=this.aliveCount();this.brGroups=this.remainingGroups();
+    this.beginRecording(now);
     this.io.to(this.channel).emit('match', { s: 'playing', tl: this.rules.timeLimitMs, map: this.map.id });
     this.broadcastLobby();
   }
@@ -274,6 +280,7 @@ export class GameRoom {
   }
 
   resetMatchState(now) {
+    this.recorder=null;
     this.state = this.mode === 'br' ? 'warmup' : 'playing';
     this.startAt = now + WARMUP_MS;
     if (this.zone) this.zone.reset();
@@ -291,7 +298,7 @@ export class GameRoom {
       const bot = [...this.players.values()].find((p) => p.bot && (this.mode!=='br'||this.state==='warmup'||!p.alive));
       if (bot) this.removePlayer(bot); // humans take a bot's slot
     }
-    if (!this.humanCount()) this.resetMatchState(now); // a room with only bots starts fresh when the first player arrives
+    if (!this.humanCount()&&!this.bracketMatch) this.resetMatchState(now); // a room with only bots starts fresh when the first player arrives
     const team = this.variant==='zombie'?0:this.mode === 'tdm' ? this.assignTeam(prefTeam) : this.rules.squad>1?this.assignSquad():-1;
     const sk = normalizeCosmetics(skin);
     const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), team>=0?team%8:sk.c);
@@ -305,9 +312,18 @@ export class GameRoom {
     } else this.respawn(p, now, true);
     if (this.mode === 'br' && this.state === 'warmup' && this.players.size >= this.rules.maxPlayers) this.startAt = Math.min(this.startAt, now + (this.humanCount()===this.rules.maxPlayers?5000:20000));
     this.ensureHost();
+    if(this.state==='playing'&&!this.recorder)this.beginRecording(now);
     return p;
   }
 
+  bracketReady(now=Date.now()){
+    if(!this.bracketMatch||this.bracketMatch.done||this.state!=='waiting')return;
+    const participants=[...this.players.values()].filter(p=>!p.away&&this.bracketMatch.entrants.includes(p.userLower));
+    if(participants.length!==2)return;
+    this.state='playing';this.matchEndsAt=now+this.rules.timeLimitMs;this.recorder=null;
+    for(const p of participants){p.kills=0;p.deaths=0;this.respawn(p,now);}
+    this.beginRecording(now);this.bracketMatch.onReady();this.io.to(this.channel).emit('match',{s:'playing',tl:this.rules.timeLimitMs,map:this.map.id});this.broadcastScores();this.broadcastLobby();
+  }
   addBot() {
     const now = Date.now();
     const base = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
@@ -325,6 +341,7 @@ export class GameRoom {
   }
 
   removePlayer(p) {
+    if(p)this.bracketMatch?.onLeave(p);
     clearTimeout(p.awayTimer);this.transport?.exit(p,true);
     if (!this.players.delete(p.id)) return;
     this.votes.delete(p.id);
@@ -595,6 +612,7 @@ export class GameRoom {
 
   kill(att, vic, head, now, tag) {
     if(!vic.alive||this.state!=='playing')return;
+    this.recorder?.event('elimination',{att:att.id,victim:vic.id,weapon:tag||att.weapon.tag,x:r2(vic.state.x),z:r2(vic.state.z)},now);
     this.transport?.exit(vic,true);vic.lift=null;vic.state.lift=false;this.gear?.death(vic);vic.downed=false;
     vic.alive = false;
     vic.deaths++;
@@ -709,6 +727,7 @@ export class GameRoom {
       const need = Math.max(2, Math.ceil((this.humanCount() - 1) / 2));
       if (target.reports.size >= need) this.kick(target, 'removed by player reports');
     } else if (data.c === 'kick') {
+      if(this.bracketMatch)return this.sys(p,'Tournament entrants cannot kick opponents.');
       if (!p.isHost) return this.sys(p, 'Only the room host can kick players.');
       this.kick(target, 'kicked by the host');
     }
@@ -731,7 +750,7 @@ export class GameRoom {
 
   // ---- map vote ----
   handleVote(p, mapId) {
-    if (this.state !== 'over' || this.mode === 'br' || !STD_MAP_IDS.includes(mapId)) return;
+    if (this.bracketMatch||this.state !== 'over' || this.mode === 'br' || !STD_MAP_IDS.includes(mapId)) return;
     this.votes.set(p.id, mapId);
     this.io.to(this.channel).emit('votes', this.voteTally());
   }
@@ -752,9 +771,10 @@ export class GameRoom {
   endMatch(now, winner) {
     if (this.state !== 'playing') return;
     this.state = 'over';this.projectiles.length=0;
-    this.restartAt = now + MATCH.restartMs;
+    this.restartAt = this.bracketMatch?Infinity:now + MATCH.restartMs;
     this.votes.clear();
     const board = this.sorted();
+    if(this.bracketMatch&&!winner){const order=[...this.players.values()].filter(p=>this.bracketMatch.entrants.includes(p.userLower)).sort((a,b)=>b.kills-a.kills||a.deaths-b.deaths||b.hp-a.hp||this.bracketMatch.entrants.indexOf(a.userLower)-this.bracketMatch.entrants.indexOf(b.userLower));winner=order[0];}
     let w;
     if(this.mode==='br'){const q=winner||[...this.players.values()].filter(p=>p.alive&&!p.spectator).sort((a,b)=>b.hp-a.hp||b.kills-a.kills)[0];w=q?{id:q.id,n:this.rules.squad>1?'SQUAD '+(q.team+1):q.name,k:q.kills,team:q.team}:null;}
     else if (this.mode === 'tdm') {
@@ -765,6 +785,7 @@ export class GameRoom {
         ? { id: winner.id, n: winner.name, k: winner.kills }
         : board[0] ? { id: board[0].id, n: board[0].n, k: board[0].k } : null;
     }
+    let replayId=null;if(this.recorder&&this.replayVault){replayId=this.replayVault.add(this.recorder.finish(now,w));this.recorder=null;}
     for (const p of this.players.values()) {
       if (p.spectator||this.variant==='training') continue;
       this.rec(p, 'matches');
@@ -777,11 +798,14 @@ export class GameRoom {
       }
     }
     if(this.variant==='tournament'){for(const p of this.players.values())this.tourney[p.id]={name:p.name,points:(this.tourney[p.id]?.points||0)+p.kills+(w?.id===p.id?10:0)};this.io.to(this.channel).emit('objective',{text:'TOURNAMENT '+((this.roundsPlayed||0)+1)+'/3 · '+Object.values(this.tourney).sort((a,b)=>b.points-a.points).slice(0,3).map(p=>p.name+' '+p.points).join(' / ')});}
-    this.io.to(this.channel).emit('match', { s: 'over', w, board, tk: this.teamKills, mode: this.mode, maps: this.mode === 'br' ? [] : STD_MAP_IDS, map: this.map.id, restartIn: MATCH.restartMs });
+    this.io.to(this.channel).emit('match', { s: 'over', w, board, replayId, tk: this.teamKills, mode: this.mode, tournament:!!this.bracketMatch,maps: this.mode === 'br'||this.bracketMatch ? [] : STD_MAP_IDS, map: this.map.id, restartIn: this.bracketMatch?0:MATCH.restartMs });
+    if(this.bracketMatch&&w?.id)this.bracketMatch.onResult(this.players.get(w.id)?.userLower,replayId);
     this.broadcastLobby();
   }
 
   startMatch(now) {
+    if(this.bracketMatch)return;
+    this.recorder=null;
     if(this.variant==='tournament'){this.roundsPlayed=(this.roundsPlayed||0)+1;if(this.roundsPlayed>=3){this.tourney={};this.roundsPlayed=0;}}
     if (this.mode === 'br') {
       this.resetMatchState(now);
@@ -794,7 +818,7 @@ export class GameRoom {
     if (top > 0) {
       const winners = Object.keys(tally).filter((m) => tally[m] === top);
       const next = MAPS[winners[Math.floor(Math.random() * winners.length)]];
-      if (next !== this.map) { this.map = next; this.packs = next.packs.map(() => ({ active: true, at: 0 })); }
+      if (next !== this.map) { this.map = next;this.navMesh=new NavMesh(next); this.packs = next.packs.map(() => ({ active: true, at: 0 })); }
     }
     this.votes.clear();
     this.state = 'playing';
@@ -804,6 +828,7 @@ export class GameRoom {
     this.grenades.length = 0;this.projectiles.length=0;
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.boostUntil = 0; }
     for (const p of this.players.values()) this.respawn(p, now);
+    this.beginRecording(now);
     this.io.to(this.channel).emit('match', { s: 'playing', tl: this.rules.timeLimitMs, map: this.map.id });
     this.broadcastScores();
     this.broadcastLobby();

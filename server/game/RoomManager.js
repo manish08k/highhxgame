@@ -1,3 +1,5 @@
+import { Tournaments } from './Tournaments.js';
+import { ReplayVault } from './Replay.js';
 import { GameRoom, normalizeRules } from './GameRoom.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
@@ -8,7 +10,7 @@ export class RoomManager {
   constructor(io, accounts) {
     this.io = io;
     this.accounts = accounts;
-    this.rooms = new Map();
+    this.rooms = new Map();this.replays=new ReplayVault();this.tournaments=new Tournaments(this);
     this.sweeper = setInterval(() => this.sweep(), 15000);
   }
   makeCode() {
@@ -22,7 +24,7 @@ export class RoomManager {
   create(opts = {}) {
     if (this.rooms.size >= MAX_ROOMS) return null;
     const room = new GameRoom(this.io, this.makeCode(), normalizeRules(opts), this.accounts);
-    room.start();
+    room.replayVault=this.replays;room.start();
     this.rooms.set(room.code, room);
     return room;
   }
@@ -39,8 +41,9 @@ export class RoomManager {
     return set ? set.size : 0;
   }
   sweep() {
+    this.tournaments.sweep();
     for (const [code, room] of this.rooms) {
-      if (!this.sockets(room) && !room.hasAway()) { room.stop(); this.rooms.delete(code); }
+      if ((!room.bracketMatch||room.bracketMatch.done) && !this.sockets(room) && !room.hasAway()) { room.stop(); this.rooms.delete(code); }
     }
   }
   stats() {

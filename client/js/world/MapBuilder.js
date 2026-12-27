@@ -1,3 +1,4 @@
+import {compatibleSky} from './CompatibleSky.js';
 import * as THREE from 'three';
 import { buildIslandWorld } from './IslandWorld.js';
 import { buildProp, buildHealthPack } from './Props.js';
@@ -94,8 +95,8 @@ function scaleUV(geo, w, h, d, tile) {
   uv.needsUpdate = true;
 }
 
-export function buildWorld(scene, map, quality) {
-  if(map.big)return buildIslandWorld(scene,map,quality);
+export function buildWorld(scene, map, quality,backend='webgl') {
+  if(map.big)return buildIslandWorld(scene,map,quality,backend);
   const root = new THREE.Group();
   scene.add(root);
   const tex = makeTextures();
@@ -108,7 +109,7 @@ export function buildWorld(scene, map, quality) {
   scene.fog = new THREE.Fog(0x6f8094, 40, 170);
 
   // Sky dome
-  const sky = new THREE.Mesh(
+  const sky = backend==='webgpu'?compatibleSky(350,0x1b2736,0x7d8fa3):new THREE.Mesh(
     new THREE.SphereGeometry(350, 24, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,

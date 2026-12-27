@@ -10,6 +10,7 @@
 <script type="importmap">
 {"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
   "socket.io-client":"https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/dist/socket.io.esm.min.js"
 }}
 </script>
@@ -34,7 +35,7 @@
         <button class="hq-nav-item" id="socialNav"><span>♧</span> Friends &amp; clans</button>
         <button class="hq-nav-item" id="missionNav"><span>◇</span> Missions</button>
         <button class="hq-nav-item" id="shopNav"><span>▣</span> Free shop</button>
-        <button class="hq-nav-item" id="leaderNav"><span>▥</span> Leaderboard</button>
+        <button class="hq-nav-item" id="bracketNav">Tournaments</button><button class="hq-nav-item" id="replaysNav">Match replays</button><button class="hq-nav-item" id="leaderNav"><span>▥</span> Leaderboard</button>
         <button class="hq-nav-item" id="settingsNav"><span>⚙</span> Settings</button>
         <button class="hq-nav-item" id="menuFs"><span>⛶</span> Fullscreen</button>
         <div class="hq-nav-bottom"><strong>HIGHHX OPERATIONS</strong><small>All cosmetics are free</small></div>
@@ -132,9 +133,12 @@
 </section>
 <section id="hqSocial" class="overlay hidden"><div class="card wide hq-dialog"><header><h2>Friends &amp; clans</h2><button class="btn ghost" data-close-hq="hqSocial">CLOSE</button></header><div id="socialContent"></div><div class="row"><input id="socialName" maxlength="24" placeholder="Player username or clan name"><select id="socialAction"><option value="friendRequest">Send friend request</option><option value="friendAccept">Accept friend</option><option value="friendRemove">Remove / cancel</option><option value="clanCreate">Create clan</option><option value="clanJoin">Join by founder name</option><option value="clanLeave">Leave clan</option><option value="message">Private message</option><option value="invite">Invite to room</option></select><button id="socialApply" class="btn">APPLY</button></div><input id="socialExtra" maxlength="160" placeholder="Message or 5-letter room code" hidden><small id="socialStatus"></small></div></section>
 <section id="hqMissions" class="overlay hidden"><div class="card wide hq-dialog"><header><h2>Progression &amp; missions</h2><button class="btn ghost" data-close-hq="hqMissions">CLOSE</button></header><div id="missionContent"></div></div></section>
+<section id="bracketDialog" class="overlay hidden"><div class="card wide hq-dialog"><header><h2>Elimination tournaments</h2><button class="btn ghost" data-close-hq="bracketDialog">CLOSE</button></header><div class="row"><select id="bracketSize"><option value="4">4 entrants</option><option value="8">8 entrants</option></select><button id="bracketCreate" class="btn">Create</button></div><div class="row"><input id="bracketCode" maxlength="8" placeholder="Tournament code"><button id="bracketJoin" class="btn">Join</button><button id="bracketRefresh" class="btn ghost">Refresh</button></div><p id="bracketStatus"></p><button id="bracketStart" class="btn primary hidden">Start tournament</button><div id="bracketRounds"></div></div></section>
+<section id="replayDialog" class="overlay hidden"><div class="card wide replay-card"><header><h2>Match replay</h2><button class="btn ghost" id="replayClose">CLOSE</button></header><div class="row"><input id="replayId" placeholder="Completed replay ID"><button id="replayLoad" class="btn">Load</button><button id="replayExport" class="btn ghost">Export JSON</button></div><label>Open saved replay <input id="replayFile" type="file" accept=".json"></label><div id="replayRecent" class="row"></div><p id="replayStatus"></p><div class="replay-layout"><canvas id="replayCanvas" width="640" height="640"></canvas><aside><label>Track player <select id="replayFocus"><option value="all">All players</option></select></label><div id="replayEvents"></div></aside></div><input id="replaySeek" type="range" min="0" max="1" value="0"><div class="row"><button id="replayPlay" class="btn">Play</button><select id="replaySpeed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select><span id="replayClock">0:00</span></div></div></section>
 <section id="hqSettings" class="overlay hidden">
   <div class="card hq-dialog"><header><h2>Settings</h2><button class="btn ghost" data-close-hq="hqSettings">CLOSE</button></header>
     <label>GRAPHICS QUALITY<select id="menuQuality"><option value="low">LOW</option><option value="balanced">BALANCED</option><option value="high">HIGH</option><option value="ultra">ULTRA</option></select></label>
+    <label>GAME RENDERER<select id="menuRenderer"><option value="webgl">WebGL (stable)</option><option value="webgpu">WebGPU (experimental, automatic fallback)</option></select></label><label>SERVER REGION<select id="regionSelect"><option value="">Current server</option></select></label><div class="row"><button id="regionRefresh" class="btn ghost">Measure latency</button><button id="regionApply" class="btn">Connect to region</button></div><p id="regionStatus"></p>
     <label>CAMERA IN BATTLE ROYALE<select id="menuView"><option value="tpp">THIRD PERSON</option><option value="fpp">FIRST PERSON</option></select></label>
     <label>SENSITIVITY PRESET<select id="menuPreset"><option value="balanced">Balanced</option><option value="precision">Precision</option><option value="rapid">Rapid</option></select></label><label>HUD SIZE<select id="menuHUD"><option value="normal">Standard</option><option value="compact">Compact</option><option value="large">Large</option></select></label><label>MOUSE SENSITIVITY<input id="menuSens" type="range" min=".2" max="3" step=".05" value="1"></label>
     <label>FIELD OF VIEW<input id="menuFov" type="range" min="60" max="100" step="1" value="75"></label>
@@ -215,7 +219,7 @@
     <div class="logo small" id="goTitle">MATCH OVER</div>
     <div class="winner"><small>WINNER</small><b id="goWinner">—</b></div>
     <table><thead><tr><th>#</th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th></tr></thead><tbody id="goBody"></tbody></table>
-    <div id="voteRow"></div>
+    <div id="voteRow"></div><button id="goReplay" class="btn ghost hidden">Watch full replay</button><button id="goLobby" class="btn ghost">Return to lobby</button>
     <div class="next">NEXT MATCH IN <i id="goCount">10</i></div>
   </div>
 </section>

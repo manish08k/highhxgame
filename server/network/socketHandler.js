@@ -70,7 +70,7 @@ function joinAck(room, p) {
     tk: room.teamKills,
     alive: p.alive,
     map: room.map.id,
-    mapRevision:room.map.big?3:1, expansionRevision:4, inventory:p.inventory, squad:room.rules.squad,
+    mapRevision:room.map.big?3:1, expansionRevision:5, inventory:p.inventory, squad:room.rules.squad,
     rules: { mode: room.mode, map: room.map.id, maxPlayers: room.rules.maxPlayers, killLimit: room.rules.killLimit, timeMin: Math.round(room.rules.timeLimitMs / 60000), bots: room.rules.bots },
     g: p.grenades,
     host: p.isHost,
@@ -155,6 +155,7 @@ export function registerSocketHandlers(io, manager, accounts) {
       try {
         let user = null;
         if (accounts && data && data.token) { try { user = await accounts.userFromToken(data.token); } catch (_) { user = null; } }
+        if(room.bracketMatch&&(!user||room.bracketMatch.done||!room.bracketMatch.entrants.includes(user.lower)))return ack({ok:false,error:'This duel is reserved for its registered tournament entrants'});
         if(room.variant==='ranked'&&(!user||Math.max(0,Math.min(6,Math.floor((user.stats.rp||0)/120)))!==room.rules.rankBand))return ack({ok:false,error:'Ranked requires a matching account rank'});
         let name = sanitizeName(user ? user.name : data && data.name);
         if (user) {
@@ -169,6 +170,7 @@ export function registerSocketHandlers(io, manager, accounts) {
         p.ip = clientIp(socket);
         p.userLower = user ? user.lower : null;
         socket.data.player = p;
+        room.bracketReady?.();
         ack(joinAck(room, p));
         socket.to(room.channel).emit('playerJoined', p.pub());
         room.broadcastScores();

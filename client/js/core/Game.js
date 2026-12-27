@@ -1,3 +1,5 @@
+import {createRenderer} from './RendererFactory.js';
+import {rememberReplay,replayViewer} from '../ui/ReplayView.js';
 import { matchMap } from '../../shared/maps.js';
 import { BattleGear } from '../ui/BattleGear.js';
 import { BattleObjects } from '../world/BattleObjects.js';
@@ -52,7 +54,7 @@ export class Game {
     this.v1 = new THREE.Vector3(); this.v2 = new THREE.Vector3(); this.rp = { x: 0, y: 0, z: 0 };
   }
 
-  start(res) {
+  async start(res) {
     const ui = this.ui;document.body.dataset.hud=localStorage.getItem('hx_hud')||'normal';
     this.me = { id: res.id, name: res.name };
     this.code = res.code;
@@ -68,7 +70,9 @@ export class Game {
     this.quality=['low','balanced','high','ultra'].includes(selected)?selected:'high';
     const low=(this.low=this.quality==='low');
     this.cosmetics=normalizeCosmetics(res.skin);
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !low, powerPreference: 'high-performance' }));
+    const result=await createRenderer(this.canvas,low,localStorage.getItem('hx_renderer'));
+    this.canvas=result.canvas;this.rendererBackend=result.backend;const r=this.renderer=result.renderer;
+    if(result.reason)ui.notice('WebGL fallback: '+result.reason);
     r.setPixelRatio(low ? .85 : Math.min(window.devicePixelRatio || 1, this.quality==='ultra'?1.7:this.quality==='balanced'?1:1.25));
     r.shadowMap.enabled = !low;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -77,7 +81,7 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.05, this.map.big?3400:500);
     this.camera.rotation.order = 'YXZ';
-    this.world = buildWorld(this.scene, this.map, this.quality);
+    this.world = buildWorld(this.scene, this.map, this.quality,this.rendererBackend);
     if (low) this.world.sun.castShadow = false;
     this.effects = new Effects(this.scene);
     this.remote = new RemotePlayers(this.scene);this.remote.hideTags=this.mode==='br';
@@ -124,7 +128,7 @@ export class Game {
     this.cameraLabel=document.getElementById('cameraMode');this.coverLabel=document.getElementById('cameraCover');
     this.setView(this.viewMode);
     document.getElementById('resumeBtn').onclick = () => this.input.lock();
-    document.getElementById('leaveBtn').onclick = () => { location.href = location.pathname; };
+    document.getElementById('leaveBtn').onclick = () => { {const url=new URL(location.href);url.searchParams.delete('room');location.href=url.href;} };
     document.getElementById('fsBtn').onclick = () => document.documentElement.requestFullscreen?.();
 
     this._registerNet();
@@ -146,12 +150,23 @@ export class Game {
     ui.setHealth(this.hp);
     ui.hud(true);
     ui.setProtection(res.protectMs > 0);
-    ui.showPause(true, 'DEPLOY');
+    ui.showPause(true, this.matchState==='waiting'?'WAITING FOR TOURNAMENT OPPONENT':'DEPLOY');
     // The room acknowledgement may arrive after browser user activation expires.
     if(this.input.touch||navigator.userActivation?.isActive)this.input.lock();
     this.running = true;
+    if(this.rendererBackend==='webgpu'){const device=r.backend.device;device.lost.then(info=>this.fallbackRenderer(info.message||'GPU device lost'));device.addEventListener('uncapturederror',e=>this.fallbackRenderer(e.error?.message||'GPU validation error'));}
     this.last = performance.now();
     requestAnimationFrame(this.frame);
+  }
+
+  fallbackRenderer(reason){
+    if(this.rendererBackend!=='webgpu'||this.switchingRenderer)return;this.switchingRenderer=true;console.warn('WebGPU fallback:',reason);localStorage.setItem('hx_renderer','webgl');
+    try{const old=this.renderer;this.input.unlock();this.input._release();const canvas=this.canvas.cloneNode(false);this.canvas.replaceWith(canvas);this.canvas=canvas;this.input.canvas=canvas;canvas.addEventListener('contextmenu',e=>e.preventDefault());
+      const r=new THREE.WebGLRenderer({canvas,antialias:!this.low,powerPreference:'high-performance'});this.rendererBackend='webgl';this.renderer=r;
+      r.setPixelRatio(this.low?.85:Math.min(window.devicePixelRatio||1,1.25));r.shadowMap.enabled=!this.low;r.shadowMap.type=THREE.PCFSoftShadowMap;r.autoClear=false;r.toneMapping=THREE.ACESFilmicToneMapping;
+      for(const camera of [this.camera,this.vm.camera]){camera.coordinateSystem=THREE.WebGLCoordinateSystem;camera.updateProjectionMatrix();}
+      this.world.sun.shadow.map=null;this._resize();try{old.dispose();}catch{}this.ui.showPause(true,'WEBGL FALLBACK — RESUME');this.ui.notice('WebGPU unavailable; match retained on WebGL');
+    }catch(err){console.error(err);this.running=false;this.net.leaveRoom();const url=new URL(location.href);url.searchParams.delete('room');url.searchParams.set('gpuFallback','1');location.href=url.href;}finally{this.switchingRenderer=false;}
   }
 
   _resize() {
@@ -167,7 +182,7 @@ export class Game {
     this.world.dispose();
     this.boom=Infinity;
     this.map = matchMap(getMap(id));
-    this.world = buildWorld(this.scene, this.map, this.quality);
+    this.world = buildWorld(this.scene, this.map, this.quality,this.rendererBackend);
     if (this.low) this.world.sun.castShadow = false;
     this.local.map = this.map;
     this.minimap = this.map.big?new IslandMap(document.getElementById('minimap'),this.map):new Minimap(document.getElementById('minimap'),this.map);
@@ -384,9 +399,12 @@ export class Game {
     n.on('match', (m) => {
       if (m.s === 'over') {
         this.matchState = 'over';
+        this.input.unlock();ui.showPause(false);
         if(this.mapOpen){this.mapOpen=false;document.getElementById('brFullMap').classList.add('hidden');}
         this.input.mouseDown = false;
         ui.showGameOver(m, id, (mapId) => this.net.vote(mapId));
+        const replayBtn=document.getElementById('goReplay');replayBtn.classList.toggle('hidden',!m.replayId);if(m.replayId){rememberReplay(m.replayId,m.map);replayBtn.onclick=()=>{this.net.leaveRoom();this.running=false;this.input.unlock();const url=new URL(location.href);url.searchParams.delete('room');url.searchParams.set('replay',m.replayId);location.href=url.href;};}
+        document.getElementById('goLobby').onclick=()=>{const url=new URL(location.href);url.searchParams.delete('room');location.href=url.href;};
         this.audio.matchEnd();
       } else {
         this.matchState = m.s;
@@ -733,7 +751,7 @@ export class Game {
     if(this.adaptiveTime>=3&&this.fps>0){this.adaptiveTime=0;const r=this.renderer,old=r.getPixelRatio(),cap=this.quality==='low'?.85:Math.min(window.devicePixelRatio||1,this.quality==='ultra'?1.7:this.quality==='balanced'?1:1.25);
       const next=this.fps<42?Math.max(.65,old-.1):this.fps>58?Math.min(cap,old+.05):old;if(Math.abs(next-old)>.01){r.setPixelRatio(next);this._resize();}}
 
-    if (this.fpsT >= 0.5) { this.fps = Math.round(this.fpsFrames / this.fpsT); this.fpsFrames = 0; this.fpsT = 0; ui.setNet(`ROOM ${this.code} · ${this.fps} FPS · ${this.net.rtt} ms`); }
+    if (this.fpsT >= 0.5) { this.fps = Math.round(this.fpsFrames / this.fpsT); this.fpsFrames = 0; this.fpsT = 0; ui.setNet(`ROOM ${this.code} · ${this.rendererBackend.toUpperCase()} · ${this.fps} FPS · ${this.net.rtt} ms`); }
 
     if (this.frameN++ % 3 === 0) {
       const remotes = this.remote.list().map((r) => ({ ...r, spotted: (this.spotted.get(r.id) || 0) > nowMs }));
@@ -748,8 +766,9 @@ export class Game {
     }
 
     const r = this.renderer;
-    r.clear();
-    r.render(this.scene, this.camera);
-    if (this.alive && !scoped && !st.drop && !st.vehicle&&!st.swim&&!st.climb&&!this.downed&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId])&& !this.thirdActive) { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
+    const showWeapon=(this.alive && !scoped && !st.drop && !st.vehicle&&!st.swim&&!st.climb&&!this.downed&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId])&& !this.thirdActive);
+    if(this.rendererBackend==='webgpu'){
+      if(!this.gpuRendering){this.gpuRendering=true;(async()=>{r.autoClear=true;r.autoClearColor=true;r.autoClearDepth=true;await r.render(this.scene,this.camera);if(showWeapon){r.autoClearColor=false;await r.render(this.vm.scene,this.vm.camera);}})().catch(err=>this.fallbackRenderer(err.message)).finally(()=>this.gpuRendering=false);}
+    }else{r.clear();r.render(this.scene,this.camera);if(showWeapon){r.clearDepth();r.render(this.vm.scene,this.vm.camera);}}
   };
 }
