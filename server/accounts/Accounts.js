@@ -16,6 +16,7 @@ export class Accounts {
     this.pending = new Map();
     this.attempts = new Map();
     this.flushing = false;
+    this.writeTail=Promise.resolve();
     this.timer = setInterval(() => this.flush(), 5000);
     this.timer.unref?.();
   }
@@ -78,7 +79,32 @@ export class Accounts {
     const name = this.verify(token);
     return name ? this.store.get(name.toLowerCase()) : null;
   }
-  profile(u) { return { name: u.name, stats: u.stats }; }
+  withWrite(fn){const p=this.writeTail.then(fn,fn);this.writeTail=p.catch(()=>{});return p;}
+  profile(u) { const s=u.stats||{},xp=s.xp||0,rp=s.rp||0;const level=1+Math.floor(xp/300),rank=['Recruit','Bronze','Silver','Gold','Platinum','Diamond','Vanguard'][Math.min(6,Math.floor(rp/120))];
+    return { name:u.name,stats:s,level,rank,xp,rp,social:u.social||{friends:[],incoming:[],outgoing:[],clan:null},missions:[{name:'First deployment',value:s.matches||0,target:1},{name:'Sharpshooter',value:s.headshots||0,target:10},{name:'Survivor',value:s.wins||0,target:3},{name:'Veteran',value:s.matches||0,target:20},{name:'Elite operator',value:s.kills||0,target:100}] };
+  }
+  async socialAction(user,action,name){
+    const clean=String(name||'').trim();return this.withWrite(async()=>{
+      const u=await this.store.get(user.lower);if(!u)throw new HttpError(401,'Not signed in');
+      const social=x=>x.social||(x.social={friends:[],incoming:[],outgoing:[],clan:null});const a=social(u),lower=clean.toLowerCase();
+      const add=(list,key)=>{if(!list.includes(key)){if(list.length>=100)throw new HttpError(400,'Social list full');list.push(key);}};
+      const remove=(list,key)=>{const i=list.indexOf(key);if(i>=0)list.splice(i,1);};
+      if(action==='clanCreate'){if(!/^[A-Za-z0-9 _-]{3,24}$/.test(clean))throw new HttpError(400,'Clan name: 3–24 letters, spaces or numbers');a.clan={founder:u.lower,name:clean};}
+      else if(action==='clanLeave'){a.clan=null;}
+      else{
+        if(!NAME_RE.test(clean)||lower===u.lower)throw new HttpError(400,'Enter another player username');const q=await this.store.get(lower);if(!q)throw new HttpError(404,'Player not found');const b=social(q);
+        if(action==='clanJoin'){if(!b.clan||b.clan.founder!==q.lower)throw new HttpError(400,'That player does not own a clan');a.clan={...b.clan};}
+        else {
+          if(action==='friendRequest'){if(a.friends.includes(lower)||a.outgoing.includes(lower))return this.profile(u);if(a.incoming.includes(lower))throw new HttpError(400,'Accept their request instead');add(a.outgoing,lower);add(b.incoming,u.lower);}
+          else if(action==='friendAccept'){if(!a.incoming.includes(lower)||!b.outgoing.includes(u.lower))throw new HttpError(400,'No pending request');remove(a.incoming,lower);remove(b.outgoing,u.lower);add(a.friends,lower);add(b.friends,u.lower);}
+          else if(action==='friendRemove'){remove(a.friends,lower);remove(b.friends,u.lower);remove(a.outgoing,lower);remove(b.incoming,u.lower);remove(a.incoming,lower);remove(b.outgoing,u.lower);}
+          else throw new HttpError(400,'Invalid action');
+          await this.store.put(q);
+        }
+      }
+      await this.store.put(u);return this.profile(u);
+    });
+  }
   async isRegistered(lower) { return !!(await this.store.get(lower)); }
 
   // ---- stats (batched) ----
@@ -95,10 +121,7 @@ export class Accounts {
     try {
       for (const [lower, delta] of entries) {
         try {
-          const u = await this.store.get(lower);
-          if (!u) continue;
-          for (const [k, v] of Object.entries(delta)) u.stats[k] = (u.stats[k] || 0) + v;
-          await this.store.put(u);
+          await this.withWrite(async()=>{const u=await this.store.get(lower);if(!u)return;for(const [k,v] of Object.entries(delta))u.stats[k]=(u.stats[k]||0)+v;await this.store.put(u);});
         } catch (e) {
           console.error('[accounts] stats save failed:', e.message);
           for (const [k, v] of Object.entries(delta)) this.bump(lower, k, v); // retry next flush

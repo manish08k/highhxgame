@@ -30,6 +30,8 @@ export class Network {
   }
   resume(code, id, token) { return this._ack('resume', { code, id, token }); }
   switchWeapon(w) { this.socket.emit('switch', { w }); }
+  matchmake(opts){return this._ack('matchmake',opts);}
+  interact(data){this.socket.emit('interact',data);}
   createRoom(opts) { return this._ack('createRoom', opts); }
   grenade(data) { this.socket.emit('grenade', data); }
   vote(map) { this.socket.emit('vote', { map }); }

@@ -7,13 +7,13 @@ export function patternTexture(pattern) {
   const c=document.createElement('canvas');c.width=c.height=128;
   const g=c.getContext('2d'),r=seeded(3021);
   g.fillStyle='#b5b5b5';g.fillRect(0,0,128,128);
-  if(pattern==='camo'){
+  if(pattern==='camo'||pattern==='softcamo'){
     for(let i=0;i<58;i++){
-      g.fillStyle=['#737373','#d7d7d7','#929292','#eeeeee'][i%4];
+      g.fillStyle=(pattern==='softcamo'?['#999999','#c5c5c5','#ababab','#d2d2d2']:['#737373','#d7d7d7','#929292','#eeeeee'])[i%4];
       const x=r()*128,y=r()*128,rx=7+r()*25,ry=5+r()*16;
       for(const dx of [-128,0,128])for(const dy of [-128,0,128]){g.beginPath();g.ellipse(x+dx,y+dy,rx,ry,r()*3,0,Math.PI*2);g.fill();}
     }
-  }else if(pattern==='fracture'){
+  }else if(pattern==='textile'){g.fillStyle='#c0c0c0';g.fillRect(0,0,128,128);for(let y=0;y<128;y+=4){g.fillStyle=y%8?'#b6b6b6':'#cacaca';g.fillRect(0,y,128,1);}for(let x=0;x<128;x+=4){g.fillStyle='#bdbdbd';g.fillRect(x,0,1,128);}}else if(pattern==='fracture'){
     for(let j=-3;j<10;j++)for(let i=-3;i<10;i++){
       g.fillStyle=['#777777','#c5c5c5','#ededed','#9c9c9c'][Math.floor(r()*4)];const x=i*20,y=j*20;g.beginPath();g.moveTo(x,y);g.lineTo(x+20,y+8);g.lineTo(x+7,y+26);g.closePath();g.fill();
     }

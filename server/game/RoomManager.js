@@ -26,6 +26,11 @@ export class RoomManager {
     this.rooms.set(room.code, room);
     return room;
   }
+  matchmake(opts={}){
+    const rules=normalizeRules({...opts,public:true});
+    const existing=[...this.rooms.values()].find(r=>r.rules.public&&r.mode===rules.mode&&r.rules.squad===rules.squad&&r.map.id===rules.map&&r.rules.maxPlayers===rules.maxPlayers&&r.hasSlot()&&(r.mode!=='br'||r.state==='warmup'));
+    return existing||this.create({...opts,public:true});
+  }
   get(code) {
     return this.rooms.get(String(code || '').trim().toUpperCase());
   }

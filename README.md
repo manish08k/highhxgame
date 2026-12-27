@@ -84,8 +84,7 @@ roads, vegetation, coast, water and collision geometry).
 - **WASD**: steer during automatic parachute deployment; walk after landing.
 - **M**: open/close the full island map; click to set a personal waypoint and
   right-click to clear it. Blue is the current safe zone, white the next one.
-- Start with the SMG; other weapons unlock by walking over their loot caches.
-  Green supplies restore health and provide armor. Caches are single-use per match.
+- Start unarmed in Battle Royale. Collect weapons, separate ammunition and supplies using the Expedition inventory (see below).
 - Watch the alive counter and zone warnings; players outside the zone lose HP.
   Eliminated players spectate until the next round (no respawns mid-match).
 - Original FFA and TDM modes retain the arena maps and their normal respawns.
@@ -94,8 +93,7 @@ Deploy the updated Node backend **and** static client together. The client check
 the BR map revision and refuses to render against the older backend. No additional
 runtime npm dependencies or paid assets/services are needed. The visuals are
 original procedural, low-poly 3D rather than photorealistic commercial assets.
-Aircraft flight, driveable vehicles, full inventory/ammo economy, squads and full
-third-person ground combat are outside this upgrade.
+The subsequent Expedition upgrade adds vehicles, inventory and squad modes. Aircraft flight is still not implemented.
 
 Automated checks: `npm test` includes `test/battle-royale.js` for terrain, shared
 physics, loot, zone lifecycle, elimination, 50 participants, and actual Socket.IO
@@ -134,3 +132,51 @@ The lobby uses existing account and room APIs. Public matchmaking, ranked play,
 team-based BR, character abilities, pets and traversal such as vaulting are not
 implemented by this patch. No additional runtime dependencies or paid services
 are required.
+
+
+## Expedition expansion
+
+Battle Royale now uses an authoritative randomized inventory system: all houses
+have weapons, ammunition and consumables, 26 fictional weapon variants with
+different stats (four shared optimized weapon model families), finite reserve
+ammo, capacity-limited backpacks, armor, medkits, optics, grenades, death crates
+and periodic supply crates. The lobby display weapon is purely cosmetic. Arena
+FFA/TDM retain the original ammunition/loadout rules.
+
+**Controls:** F picks up the closest reachable item, enters/exits a vehicle or
+revives a nearby knocked teammate. K opens the backpack (pick/drop/use buttons),
+H uses a medkit, J uses armor, O cycles an equipped optic's zoom, N toggles the
+opt-in team microphone. WASD drives; Space + W vaults low cover or mounts the
+Signal Peak ladder, W/S climb. M opens the island map; clicking shares a waypoint
+with squadmates. Enter/T sends all-chat; Y sends team chat. Existing V/X and
+aiming, movement and weapon keys are retained.
+
+Select Solo, Duo or Squad under BR Party in room options. Start Match finds
+a compatible public room or creates one; Custom Room remains invite-only.
+Squadmates are assigned by the server and deployed near one another, cannot
+damage teammates, and can revive downed teammates before bleed-out. Public
+matching is room-based, not skill-rated matchmaking. Vehicles have one driver
+and shared deterministic movement/collision; passengers, vehicle damage and fuel
+are not implemented.
+
+Friends, open clans, XP/levels/ranks and milestone missions use the existing
+signed-in account store. The free shop opens the free cosmetics collection;
+there is no payment, currency or loot-box system. Account durability on an
+ephemeral host depends on the repository's existing persistent store config.
+Team microphone uses opt-in WebRTC mesh connections with public STUN; no media
+is recorded by the game server. Relayed TURN connectivity and cross-network mic
+quality have not been validated. Team text and markers work without microphone.
+
+The island has furnished structures, extra town buildings, water traversal,
+a climbable ladder, seasonal-looking weather phases, and distance-based remote
+avatar detail reduction. Models and textures remain original procedural stylized
+3D, not commercial photorealistic assets. Weapons share four underlying models;
+animations and vehicle physics are simplified. No new npm runtime dependencies.
+Deploy both updated static client and Node backend together; an expansion
+revision check prevents connecting a new BR client to the old game server.
+
+The automated suite includes test/expansion.js, covering weapon catalog,
+pickup/reload/drop and limits, death crates, vehicle movement, swimming, ladder
+climbing, matchmaking, squads/revives and social/XP persistence. Hosted
+50-human-load performance and microphone connectivity still require real-device
+testing.

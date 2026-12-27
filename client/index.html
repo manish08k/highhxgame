@@ -31,6 +31,9 @@
         <button class="hq-nav-item" id="menuLocker"><span>◈</span> Wardrobe</button>
         <button class="hq-nav-item" id="armoryNav"><span>✛</span> Armory</button>
         <button class="hq-nav-item" id="practiceNav"><span>◎</span> Bot practice</button>
+        <button class="hq-nav-item" id="socialNav"><span>♧</span> Friends &amp; clans</button>
+        <button class="hq-nav-item" id="missionNav"><span>◇</span> Missions</button>
+        <button class="hq-nav-item" id="shopNav"><span>▣</span> Free shop</button>
         <button class="hq-nav-item" id="leaderNav"><span>▥</span> Leaderboard</button>
         <button class="hq-nav-item" id="settingsNav"><span>⚙</span> Settings</button>
         <button class="hq-nav-item" id="menuFs"><span>⛶</span> Fullscreen</button>
@@ -61,6 +64,7 @@
         <button class="btn ghost" id="createBtn" disabled>CREATE CUSTOM ROOM</button>
     <details id="opts">
       <summary>ROOM OPTIONS (map · players · rules · bots)</summary>
+      <label>BR PARTY <select id="optSquad"><option value="1">SOLO</option><option value="2">DUO</option><option value="4">SQUAD</option></select></label>
       <label>MAP <select id="optMap"><option value="yard">THE YARD</option><option value="warehouse">WAREHOUSE 7</option><option value="random">RANDOM</option><option value="island">OPERATION ISLAND (BR)</option></select></label>
       <label>MAX PLAYERS <select id="optPlayers"><option value="50">50 (BR)</option><option value="40">40 (BR)</option><option value="30">30 (BR)</option><option value="16" selected>16 (8v8)</option><option value="12">12 (6v6)</option><option value="10">10 (5v5)</option><option value="8">8 (4v4)</option><option value="6">6 (3v3)</option><option value="4">4 (2v2)</option><option value="2">2 (1v1)</option></select></label>
       <label>KILL LIMIT (team kills in team mode) <select id="optKills"><option value="">AUTO (20 / 30)</option><option>10</option><option>20</option><option>30</option><option>50</option><option>75</option></select></label>
@@ -126,6 +130,8 @@
     </div>
   </div>
 </section>
+<section id="hqSocial" class="overlay hidden"><div class="card wide hq-dialog"><header><h2>Friends &amp; clans</h2><button class="btn ghost" data-close-hq="hqSocial">CLOSE</button></header><div id="socialContent"></div><div class="row"><input id="socialName" maxlength="24" placeholder="Player username or clan name"><select id="socialAction"><option value="friendRequest">Send friend request</option><option value="friendAccept">Accept friend</option><option value="friendRemove">Remove / cancel</option><option value="clanCreate">Create clan</option><option value="clanJoin">Join by founder name</option><option value="clanLeave">Leave clan</option></select><button id="socialApply" class="btn">APPLY</button></div><small id="socialStatus"></small></div></section>
+<section id="hqMissions" class="overlay hidden"><div class="card wide hq-dialog"><header><h2>Progression &amp; missions</h2><button class="btn ghost" data-close-hq="hqMissions">CLOSE</button></header><div id="missionContent"></div></div></section>
 <section id="hqSettings" class="overlay hidden">
   <div class="card hq-dialog"><header><h2>Settings</h2><button class="btn ghost" data-close-hq="hqSettings">CLOSE</button></header>
     <label>GRAPHICS QUALITY<select id="menuQuality"><option value="low">LOW</option><option value="balanced">BALANCED</option><option value="high">HIGH</option><option value="ultra">ULTRA</option></select></label>
@@ -133,7 +139,7 @@
     <label>MOUSE SENSITIVITY<input id="menuSens" type="range" min=".2" max="3" step=".05" value="1"></label>
     <label>FIELD OF VIEW<input id="menuFov" type="range" min="60" max="100" step="1" value="75"></label>
     <label>VOLUME<input id="menuVol" type="range" min="0" max="1" step=".05" value=".6"></label>
-    <div class="help">WASD move · Shift sprint · Space jump · C crouch · Z prone · R reload · V camera · X shoulder · M map · Esc pause</div>
+    <div class="help">WASD move · Shift sprint · Space jump · C crouch · Z prone · R reload · V camera · X shoulder · M map · F pickup/drive/revive · K backpack · H heal · J armor · O optic · N team mic · Esc pause</div>
   </div>
 </section>
 
@@ -151,6 +157,8 @@
 
 <!-- HUD -->
 <div id="hud" class="hidden">
+  <div id="gearBanner" class="gear-banner hidden"><span id="gearWeapon">UNARMED</span><span id="gearReserve"></span><span id="gearPrompt"></span><div><button id="gearPickup">F · INTERACT</button><button id="gearInventory">K · INVENTORY</button><button id="gearVoice" title="Team microphone">MIC OFF</button></div></div>
+  <div id="gearPanel" class="overlay hidden"><div class="card gear-panel"><header><h2>Backpack</h2><button id="gearClose" class="btn ghost">CONTINUE</button></header><div id="gearCapacity"></div><div class="gear-columns"><div><h3>Nearby loot</h3><div id="gearNearby"></div></div><div><h3>Equipment &amp; supplies</h3><div id="gearItems"></div></div></div></div></div>
   <div id="scope"><i></i><i></i></div>
   <canvas id="minimap" width="340" height="340"></canvas>
   <div id="brStatus" class="hidden"><div id="brCompass">N · 000°</div><div id="brLocation">OPERATION ISLAND</div><div id="brZone">WAITING FOR DEPLOYMENT</div><div id="brArmor">ARMOR 0</div><div id="brDrop"></div><div id="brWaypoint"></div></div>

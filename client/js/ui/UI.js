@@ -41,7 +41,7 @@ export class UI {
     $('teamPick').classList.toggle('hidden', info.mode !== 'tdm');
     if (info.mapName) {
       const size = info.mode === 'tdm' ? ` (${info.max / 2}v${info.max / 2})` : '';
-      this._text('lobbyRules', `${info.mapName.toUpperCase()} · ${info.max} PLAYERS${size} · ${info.mode==='br'?'LAST SURVIVOR':'FIRST TO '+info.killLimit} · ${info.timeMin} MIN${info.bots ? ` · ${info.bots} BOTS` : ''}`);
+      this._text('lobbyRules', `${info.mapName.toUpperCase()} · ${info.max} PLAYERS${size} · ${info.mode==='br'?(info.squad>1?'LAST SQUAD':'LAST SURVIVOR'):'FIRST TO '+info.killLimit} · ${info.timeMin} MIN${info.bots ? ` · ${info.bots} BOTS` : ''}`);
     }
     this._text('lobbyCount', String(info.count));
     this._text('lobbyMax', String(info.max));
@@ -267,7 +267,7 @@ export class UI {
     const kd = s.deaths ? (s.kills / s.deaths).toFixed(2) : String(s.kills);
     const el = $('acctStats');
     el.textContent = '';
-    for (const [label, v] of [['KILLS', s.kills], ['DEATHS', s.deaths], ['K/D', kd], ['WINS', s.wins], ['MATCHES', s.matches], ['HEADSHOTS', s.headshots]]) {
+    for (const [label, v] of [['KILLS', s.kills], ['DEATHS', s.deaths], ['K/D', kd], ['WINS', s.wins], ['MATCHES', s.matches], ['HEADSHOTS', s.headshots], ['LEVEL',profile.level||1], ['XP',profile.xp||0], ['RANK',profile.rank||'Recruit']]) {
       const sp = document.createElement('span');
       const b = document.createElement('b'); b.textContent = String(v);
       sp.append(`${label} `, b);

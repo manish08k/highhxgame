@@ -70,12 +70,12 @@ function joinAck(room, p) {
     tk: room.teamKills,
     alive: p.alive,
     map: room.map.id,
-    mapRevision:room.map.big?2:1,
+    mapRevision:room.map.big?2:1, expansionRevision:1, inventory:p.inventory, squad:room.rules.squad,
     rules: { mode: room.mode, map: room.map.id, maxPlayers: room.rules.maxPlayers, killLimit: room.rules.killLimit, timeMin: Math.round(room.rules.timeLimitMs / 60000), bots: room.rules.bots },
     g: p.grenades,
     host: p.isHost,
     unlocked:p.unlocked, armor:p.armor, aliveCount:room.aliveCount(),
-    spawn: { drop:!!p.state.drop, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
+    spawn: { drop:!!p.state.drop, vehicle:p.state.vehicle, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
     hp: Math.ceil(p.hp),
     ammo: p.ammo,
     mags: p.mags,
@@ -123,6 +123,13 @@ export function registerSocketHandlers(io, manager, accounts) {
       ack({ ok: true, code: room.code, info: room.lobbyInfo() });
     });
 
+    socket.on('matchmake',(data,ack)=>{
+      if(typeof ack!=='function'||!okRoom())return;
+      const room=manager.matchmake(data&&typeof data==='object'?data:{});
+      if(!room)return ack({ok:false,error:'Server is busy'});
+      enter(room);ack({ok:true,code:room.code,info:room.lobbyInfo()});
+    });
+    socket.on('interact', (data)=>{const p=socket.data.player;if(p&&okSwitch())socket.data.room.interact(p,data);});
     socket.on('joinRoom', (data, ack) => {
       if (typeof ack !== 'function' || !okRoom()) return;
       const room = manager.get(data && data.code);
@@ -226,6 +233,16 @@ export function registerSocketHandlers(io, manager, accounts) {
       if (p) socket.data.room.handleReload(p);
     });
 
+    const okVoice=makeLimiter(30);
+    socket.on('voiceSignal',d=>{
+      const p=socket.data.player,room=socket.data.room;
+      if(!p||p.team<0||!d||typeof d!=='object'||!okVoice())return;
+      const q=room.players.get(String(d.to));
+      if(!q||q===p||q.team!==p.team||!q.socketId||q.bot||q.away)return;
+      if(!['ready','bye','offer','answer','ice'].includes(d.kind))return;
+      const payload=d.payload??null;if(JSON.stringify(payload).length>24000)return;
+      room.toPlayer(q,'voiceSignal',{from:p.id,kind:d.kind,payload});
+    });
     socket.on('latency', (cb) => { if (typeof cb === 'function') cb(Date.now()); });
 
     socket.on('disconnect', () => {

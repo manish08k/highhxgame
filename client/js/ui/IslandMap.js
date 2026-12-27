@@ -29,7 +29,9 @@ export class IslandMap {
     const textSize=(full?13:10)/scale;g.font='700 '+textSize+'px system-ui';g.textAlign='center';g.lineWidth=3/scale;g.strokeStyle='#172e33';
     for(const p of this.locations){if(!full&&Math.hypot(p.x-st.x,p.z-st.z)>340)continue;g.strokeText(p.name,p.x,p.z-16);g.fillStyle='#f5f2da';g.fillText(p.name,p.x,p.z-16);}
     const pt=(x,z,color,r)=>{g.fillStyle=color;g.beginPath();g.arc(x,z,r/scale,0,Math.PI*2);g.fill();};
-    for(const r of st.remotes||[])if(r.alive&&r.spotted)pt(r.x,r.z,'#ff9864',3);
+    for(const r of st.remotes||[])if(r.alive&&(r.spotted||st.team>=0&&r.team===st.team))pt(r.x,r.z,r.team===st.team?'#71eacb':'#ff9864',3);
+    for(const p of st.teamMarkers||[])pt(p.x,p.z,'#71eacb',5);
+    for(const p of st.drops||[])pt(p.x,p.z,'#f6a43c',5);
     if(st.marker){const x=st.marker.x,z=st.marker.z;pt(x,z,'#ffb748',5);g.strokeStyle='#ffe0a1';g.lineWidth=1.5/scale;g.beginPath();g.moveTo(st.x,st.z);g.lineTo(x,z);g.stroke();}
     g.save();g.translate(st.x,st.z);g.rotate(-st.yaw);g.scale(1/scale,1/scale);g.fillStyle='#ffe166';g.strokeStyle='#17232b';g.lineWidth=1.5;g.beginPath();g.moveTo(0,-10);g.lineTo(-7,8);g.lineTo(0,5);g.lineTo(7,8);g.closePath();g.fill();g.stroke();g.restore();g.restore();
     g.fillStyle='#fff';g.font='bold 12px system-ui';g.textAlign='left';g.fillText('N ↑',9,17);

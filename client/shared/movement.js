@@ -1,3 +1,4 @@
+import { VEHICLES } from './expansion.js';
 import { PLAYER, DT, STANCE, SLIDE, PRONE_EYE_FWD } from './constants.js';
 import { DEFAULT_MAP, groundAt, nearbyBoxes } from './maps.js';
 
@@ -31,6 +32,16 @@ export function eyeOf(s, out = { x: 0, y: 0, z: 0 }) {
 }
 
 export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
+  if(map.big&&s.vehicle&&VEHICLES[s.vehicle]){
+    const v=VEHICLES[s.vehicle],move=(inp.f?1:0)-(inp.b?1:0),turn=(inp.l?1:0)-(inp.r?1:0);
+    s.yaw+=turn*v.turn*dt*(move<0?-1:1);s.pitch=0;
+    const speed=move>0?v.speed:move<0?-v.reverse:0;const limit=map.half-v.radius;
+    const nx=Math.max(-limit,Math.min(limit,s.x-Math.sin(s.yaw)*speed*dt)),nz=Math.max(-limit,Math.min(limit,s.z-Math.cos(s.yaw)*speed*dt)),gy=groundAt(map,nx,nz),ny=Math.max(0,gy);
+    const valid=s.vehicle==='boat'?gy<.4:gy>-.3;
+    const blocked=[...nearbyBoxes(map,nx,nz,v.radius+.2)].some(b=>nx+v.radius>b.minX&&nx-v.radius<b.maxX&&nz+v.radius>b.minZ&&nz-v.radius<b.maxZ&&ny+1.65>b.minY&&ny<b.maxY);
+    if(valid&&!blocked&&Math.abs(ny-s.y)<1.3){s.vx=(nx-s.x)/dt;s.vz=(nz-s.z)/dt;s.x=nx;s.z=nz;s.y=ny;}else{s.vx=s.vz=0;}
+    s.vy=0;s.onGround=true;s.stance=0;s.slide=0;return s;
+  }
   s.yaw = inp.yaw;
   s.pitch = inp.pitch;
   const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
@@ -52,6 +63,24 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
     for(const b of nearbyBoxes(map,s.x,s.z,R))if(s.x+R>b.minX&&s.x-R<b.maxX&&s.z+R>b.minZ&&s.z-R<b.maxZ&&prevY>=b.maxY)floor=Math.max(floor,b.maxY);
     if(s.y<=floor){s.y=floor;s.drop=false;s.onGround=true;s.vy=0;}else s.onGround=false;
     return s;
+  }
+  if(map.big&&map.ladders?.length){
+    const ladder=map.ladders.find(l=>Math.hypot(l.x-s.x,l.z-s.z)<1.05&&s.y>=l.bottom-.5&&s.y<=l.top+.5);
+    if(ladder&&(s.climb||inp.j)&&(inp.f||inp.b||s.climb)){
+      s.climb=true;s.stance=0;s.slide=0;s.x=ladder.x;s.z=ladder.z;s.vx=s.vz=s.vy=0;s.onGround=false;
+      s.y=Math.max(ladder.bottom,Math.min(ladder.top,s.y+((inp.f?1:0)-(inp.b?1:0))*3.3*dt));
+      if(s.y>=ladder.top-.001&&inp.f){s.z=ladder.z-1.3;s.climb=false;s.onGround=true;}
+      else if(s.y<=ladder.bottom+.001&&inp.b){s.z=ladder.z+1.3;s.climb=false;s.onGround=true;}
+      else if(inp.l||inp.r){s.z+=.8;s.climb=false;}
+      return s;
+    }else s.climb=false;
+  }
+  // Swimming uses the surface rather than the underwater terrain floor.
+  s.swim=!!(map.big&&groundAt(map,s.x,s.z)<-.45&&s.y<.8);
+  if(s.swim){
+    s.stance=0;s.slide=0;s.vx=wx*3.6;s.vz=wz*3.6;s.vy=0;s.y=0;s.onGround=true;
+    const lim=map.half-R,nx=Math.max(-lim,Math.min(lim,s.x+s.vx*dt)),nz=Math.max(-lim,Math.min(lim,s.z+s.vz*dt));
+    s.x=nx;s.z=nz;s.y=Math.max(0,groundAt(map,nx,nz));return s;
   }
   // --- stance / slide ---
   const want = inp.z ? 2 : inp.c ? 1 : 0;
@@ -80,7 +109,15 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
     else { const k = Math.min(1, 3 * dt); s.vx += (tx - s.vx) * k; s.vz += (tz - s.vz) * k; }
   }
 
-  if (inp.j && s.onGround && s.stance === 0) { s.vy = PLAYER.jump; s.onGround = false; }
+  if (inp.j && s.onGround && s.stance === 0) {
+    // Mantle low cover only when space above it is clear. Shared deterministic validation.
+    if(map.big&&mf>0){
+      const nx=s.x+fx*.7,nz=s.z+fz*.7;
+      const b=[...nearbyBoxes(map,nx,nz,R+.2)].find(b=>b.maxY-s.y>.35&&b.maxY-s.y<1.65&&nx+R>b.minX&&nx-R<b.maxX&&nz+R>b.minZ&&nz-R<b.maxZ);
+      if(b){const old=s.y;s.y=b.maxY+.025;if(blocked(s,h,map))s.y=old;else{s.vy=0;s.onGround=true;}}
+    }
+    s.vy = PLAYER.jump; s.onGround = false;
+  }
   s.vy -= PLAYER.gravity * dt;
 
   if(map.big&&groundAt(map,s.x,s.z)<0){s.vx*=.48;s.vz*=.48;}

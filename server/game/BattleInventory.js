@@ -1,0 +1,59 @@
+import { ARSENAL, ARSENAL_IDS, FAMILY_DEFAULT, MAX_STACK, AMMO_LIMIT, blankInventory, capacity, weight, weaponFor, lootName } from '../../client/shared/expansion.js';
+import { WEAPON_ORDER,WEAPONS } from '../../client/shared/weapons.js';
+import { groundAt, rayWorld } from '../../client/shared/maps.js';
+import { seeded } from '../../client/shared/island.js';
+
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const canAct=(r,p)=>r.mode==='br'&&r.state==='playing'&&p.alive&&!p.away&&!p.state.drop&&!p.downed&&!p.vehicle;
+export class BattleInventory {
+  constructor(room){this.room=room;this.items=new Map();this.next=0;this.reset();}
+  spawn(kind,key,count,x,z,y=groundAt(this.room.map,x,z),extra={}){const o={id:++this.next,kind,key,count,x,z,y,...extra};this.items.set(o.id,o);return o;}
+  reset(){this.items.clear();this.next=0;const rnd=seeded((Date.now()^Math.floor(Math.random()*0xffffffff))>>>0);
+    // Every building has a real gun and separate ammunition/supplies. Different rooms randomize the catalog.
+    for(const h of this.room.map.houses){const key=ARSENAL_IDS[Math.floor(rnd()*ARSENAL_IDS.length)],w=ARSENAL[key];this.spawn('gun',key,1,h.x,h.z,h.y);this.spawn('ammo',w.family,w.mag*2,h.x+1.25,h.z,h.y);
+      const kind=['med','armor','frag','scope','pack'][Math.floor(rnd()*5)];this.spawn(kind,kind,1,h.x-1.35,h.z+.65,h.y);}
+    this.nextDrop=Date.now()+90000;
+  }
+  start(p){p.inventory=blankInventory();p.unlocked=0;p.weapon=WEAPONS.smg;p.mags=Object.fromEntries(WEAPON_ORDER.map(f=>[f,0]));p.ammo=0;p.grenades=0;p.nextUseAt=0;p.nextLootScan=0;}
+  sync(p,notice=''){this.room.toPlayer(p,'inventory',{inventory:p.inventory,weapon:p.weapon.id,ammo:p.ammo,mags:p.mags,unlocked:p.unlocked,g:p.grenades,armor:p.armor,notice});}
+  near(p,o,range=3.3){if(!o||dist(p.state,o)>range||Math.abs(p.state.y-o.y)>1.8)return false;
+    const dx=o.x-p.state.x,dz=o.z-p.state.z,d=Math.hypot(dx,dz);return d<.25||rayWorld(this.room.map,p.state.x,p.state.y+.65,p.state.z,dx/d,0,dz/d,d)>=d-.15;}
+  nearby(p){return [...this.items.values()].filter(o=>dist(p.state,o)<75);}
+  refresh(p){p.unlocked=WEAPON_ORDER.reduce((mask,f,i)=>mask|(p.inventory.guns[f]?1<<i:0),0);p.grenades=p.inventory.frag;}
+  addGun(p,key){const inv=p.inventory,w=ARSENAL[key];if(!w)return false;const f=w.family,old=inv.guns[f];if(old===key)return false;
+    if(!old&&weight(inv)+12>capacity(inv))return false;
+    if(old){const loaded=p.weapon.id===f?p.ammo:p.mags[f];this.spawn('gun',old,1,p.state.x+.35,p.state.z,p.state.y,{loaded});}
+    inv.guns[f]=key;p.mags[f]=0;
+    if(p.weapon.id===f||!p.unlocked){p.weapon=w;p.ammo=0;p.reloadingUntil=0;p.nextFireAt=Date.now()+w.switchMs;}
+    this.refresh(p);return true;
+  }
+  add(p,o){const inv=p.inventory;let n=0;
+    if(o.kind==='gun'){if(!this.addGun(p,o.key))return 0;const f=ARSENAL[o.key].family;const loaded=Math.min(ARSENAL[o.key].mag,Math.max(0,o.loaded??Math.ceil(ARSENAL[o.key].mag*.5)));p.mags[f]=loaded;if(p.weapon.id===f)p.ammo=loaded;return 1;}
+    if(o.kind==='ammo'){if(!(o.key in inv.ammo))return 0;n=Math.min(o.count,AMMO_LIMIT-inv.ammo[o.key],Math.floor((capacity(inv)-weight(inv))*5+1e-6));if(n>0)inv.ammo[o.key]+=n;return Math.max(0,n);}
+    if(Object.hasOwn(MAX_STACK,o.kind)){const unit={med:10,armor:8,frag:7,scope:4,pack:0}[o.kind];n=Math.max(0,Math.min(o.count,MAX_STACK[o.kind]-inv[o.kind],unit?Math.floor((capacity(inv)-weight(inv))/unit):1));inv[o.kind]+=n;this.refresh(p);return n;}
+    return 0;
+  }
+  pickup(p,id,now=Date.now()){
+    if(!canAct(this.room,p)||now<p.nextUseAt)return false;
+    let o=this.items.get(Number(id));if(!o||!this.near(p,o))return false;p.nextUseAt=now+200;
+    if(o.kind==='crate'||o.kind==='drop'){let got=0;for(const item of o.contents){const n=this.add(p,item);item.count-=n;got+=n;}o.contents=o.contents.filter(v=>v.count>0);if(!o.contents.length)this.items.delete(o.id);this.sync(p,got?'Crate looted':'Backpack full');return got>0;}
+    const n=this.add(p,o);if(!n){this.sync(p,'No space or already equipped');return false;}o.count-=n;if(o.count<=0)this.items.delete(o.id);this.sync(p,'Picked up '+lootName(o));return true;
+  }
+  use(p,kind,now=Date.now()){if(!canAct(this.room,p)||now<p.nextUseAt)return false;const i=p.inventory;
+    if(kind==='med'&&i.med&&p.hp<100){i.med--;p.hp=Math.min(100,p.hp+55);p.nextUseAt=now+1200;this.room.toPlayer(p,'healed',{hp:Math.ceil(p.hp)});}
+    else if(kind==='armor'&&i.armor&&p.armor<100){i.armor--;p.armor=Math.min(100,p.armor+35);p.nextUseAt=now+500;}
+    else if(kind==='scope'&&i.scope&&i.guns[p.weapon.id]){if(i.optics[p.weapon.id])return false;i.scope--;i.optics[p.weapon.id]=true;p.nextUseAt=now+300;}
+    else return false;this.sync(p,'Equipped / used '+kind);return true;
+  }
+  drop(p,kind,key,now=Date.now()){if(!canAct(this.room,p)||now<p.nextUseAt)return false;const i=p.inventory;let o;
+    if(kind==='gun'&&WEAPON_ORDER.includes(key)&&i.guns[key]){o={kind:'gun',key:i.guns[key],count:1,loaded:p.weapon.id===key?p.ammo:p.mags[key]};delete i.guns[key];delete i.optics[key];p.mags[key]=0;if(p.weapon.id===key){const next=WEAPON_ORDER.find(f=>i.guns[f]);p.weapon=next?weaponFor(i,next):WEAPONS.smg;p.ammo=next?p.mags[next]:0;p.reloadingUntil=0;}}
+    else if(kind==='ammo'&&WEAPON_ORDER.includes(key)&&i.ammo[key]>0){o={kind,key,count:Math.min(30,i.ammo[key])};i.ammo[key]-=o.count;}
+    else if(['med','armor','frag','scope'].includes(kind)&&i[kind]>0){o={kind,key:kind,count:1};i[kind]--;}
+    else return false;p.nextUseAt=now+200;this.spawn(o.kind,o.key,o.count,p.state.x+.45,p.state.z,p.state.y,o);this.refresh(p);this.sync(p,'Item dropped');return true;
+  }
+  death(p){const i=p.inventory;if(!i)return;const contents=[];for(const [f,key] of Object.entries(i.guns))contents.push({kind:'gun',key,count:1,loaded:p.weapon.id===f?p.ammo:p.mags[f]});for(const [key,count] of Object.entries(i.ammo))if(count)contents.push({kind:'ammo',key,count});for(const kind of Object.keys(MAX_STACK))if(i[kind])contents.push({kind,key:kind,count:i[kind]});if(contents.length)this.spawn('crate','death',1,p.state.x,p.state.z,p.state.y,{contents});this.start(p);}
+  botLoot(p,now){if(!canAct(this.room,p)||now<p.nextUseAt||now<(p.nextLootScan||0))return;p.nextLootScan=now+350;if(p.unlocked&&p.ammo<=0&&p.inventory.ammo[p.weapon.id]===0){const gun=Object.keys(p.inventory.guns).find(f=>p.mags[f]||p.inventory.ammo[f]);if(gun){this.room.handleSwitch(p,gun);return;}}
+    for(const o of this.items.values()){if(!this.near(p,o))continue;if(o.kind==='gun'&&p.unlocked||o.kind==='ammo'&&!p.inventory.guns[o.key])continue;if(this.pickup(p,o.id,now))break;}
+    if(p.hp<50&&p.inventory.med)this.use(p,'med',now);}
+  tick(now){if(now<this.nextDrop)return;this.nextDrop=now+120000;const z=this.room.zone;const x=z.cx+(Math.random()-.5)*z.r*.7,zz=z.cz+(Math.random()-.5)*z.r*.7;const y=groundAt(this.room.map,x,zz);if(y<1)return;const guns=['frost','atlas','swift','titan'];const key=guns[Math.floor(Math.random()*guns.length)];this.spawn('drop','supply',1,x,zz,y,{contents:[{kind:'gun',key,count:1},{kind:'ammo',key:ARSENAL[key].family,count:80},{kind:'med',key:'med',count:2},{kind:'armor',key:'armor',count:2},{kind:'pack',key:'pack',count:1}]});}
+}

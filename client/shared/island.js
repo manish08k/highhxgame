@@ -51,7 +51,7 @@ export function roadDistance(x,z) {
   } return best;
 }
 export function buildIsland(map) {
-  map.big=true;map.heightAt=islandHeight;map.locations=LOCATIONS;map.roads=ROADS;map.houses=[];map.nature=[];map.loot=[];
+  map.big=true;map.heightAt=islandHeight;map.locations=LOCATIONS;map.roads=ROADS;map.houses=[];map.nature=[];map.loot=[];map.ladders=[];
   const rand=seeded(87321);
   const box=(x,z,w,d,h,y,type,color)=>map.colliders.push({minX:x-w/2,maxX:x+w/2,minY:y,maxY:y+h,minZ:z-d/2,maxZ:z+d/2,type,color});
   const house=(x,z,w,d,h,color,kind)=>{
@@ -68,6 +68,14 @@ export function buildIsland(map) {
     }
     box(x,z,w+.9,d+.9,.38,y+h,'houseroof',kind==='industrial'?0x586a70:0x714b3b);
     map.houses.push({x,z,w,d,h,y,color,kind});
+    // Original indoor layout. Keep centre aisles, windows and entrances clear.
+    if(kind==='home'){
+      box(x-w*.30,z-d*.30,1.5,2.1,.55,y,'bed',0x9b9a80);
+      box(x+w*.32,z-d*.30,1.35,.75,.88,y,'desk',0x745b46);
+      box(x+w*.34,z+d*.31,1.15,.52,1.7,y,'shelf',0x766c5d);
+    }else{
+      for(const side of [-1,1])for(let j=0;j<3;j++)box(x+side*w*.32,z+(j-1)*d*.22,1.55,1.2,1.05,y,'warehousecrate',j%2?0x8e927e:0x746746);
+    }
     if(map.packs.length<30) map.packs.push([x,z]);
     else if(map.loot.length<30) map.loot.push([x,z,['ar','sg','sn'][map.loot.length%3]]);
   };
@@ -86,6 +94,12 @@ export function buildIsland(map) {
     if(p.name==='Signal Peak') {
       box(p.x-73,p.z+48,7,7,21,islandHeight(p.x-73,p.z+48),'tower',0x516877);
       box(p.x-73,p.z+48,11,11,2,islandHeight(p.x-73,p.z+48)+21,'tower',0xabbcc2);
+      // Exterior ladder clears the larger top platform; step across onto the roof.
+      map.ladders.push({x:p.x-73,z:p.z+54.15,bottom:islandHeight(p.x-73,p.z+54.15),top:islandHeight(p.x-73,p.z+48)+23.1});
+    }
+    if(p.kind==='town'){
+      // Extra original street-side buildings and covered market blocks create denser urban routes.
+      for(const side of [-1,1])for(let j=0;j<3;j++){const x=p.x+side*78,z=p.z+(j-1)*23;house(x,z,13,12,5.7,palette[(j+3)%palette.length],'home');map.spawns.push([x,z+11]);}
     }
     if(p.kind==='port') {
       for(let i=0;i<3;i++){const x=p.x+52+i*7,z=p.z-16;box(x,z,3,3,11,islandHeight(x,z),'tower',0x9e7442);}

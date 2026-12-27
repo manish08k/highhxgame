@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { COMPLEXIONS } from '../../shared/cosmetics.js';
 import { beveledBox, material, patternTexture } from '../world/MaterialKit.js';
 
 const geometries=new Map(), UP=new THREE.Vector3(0,1,0), temp=new THREE.Vector3();
@@ -7,7 +8,7 @@ const shared=(key,make)=>{if(!geometries.has(key))geometries.set(key,make());ret
 
 // Original fitted mesh profiles in metres, with continuous rounded surfaces.
 // Rings are (height, half-width, half-depth, fore/aft centre).
-function loft(name,rings,n=20) {
+function loft(name,rings,n=28) {
   return shared('loft:'+name,()=>{
     const p=[],uv=[],ix=[];
     for(let j=0;j<rings.length;j++){
@@ -28,14 +29,14 @@ function loft(name,rings,n=20) {
 const oval=(w,h,d)=>shared('oval:'+w+':'+h+':'+d,()=>{const g=new THREE.SphereGeometry(1,20,14);g.scale(w/2,h/2,d/2);return g;});
 const rounded=(w,h,d)=>shared('rounded:'+w+':'+h+':'+d,()=>beveledBox(w,h,d,Math.min(w,h,d)*.28));
 function mesh(parent,g,mat,x=0,y=0,z=0){const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
-const egg=(p,m,x,y,z,w,h,d)=>mesh(p,oval(w,h,d),m,x,y,z);
-const panel=(p,m,x,y,z,w,h,d)=>mesh(p,rounded(w,h,d),m,x,y,z);
+const egg=(p,m,x,y,z,w,h,d)=>{const o=mesh(p,oval(w,h,d),m,x,y,z);if(Math.max(w,h,d)<.10)o.userData.lodDetail=true;return o;};
+const panel=(p,m,x,y,z,w,h,d)=>{const o=mesh(p,rounded(w,h,d),m,x,y,z);if(Math.min(w,h,d)<.05)o.userData.lodDetail=true;return o;};
 const mt=(color,other={})=>new THREE.MeshStandardMaterial({color,roughness:.83,...other});
 
 export function buildOperatorBody(root,look,style,packStyle,color){
-  const uniform=material(style.cloth,style.pattern,{roughness:.93});
+  const uniform=material(style.cloth,style.pattern==='fracture'?'textile':style.pattern==='camo'?'softcamo':style.pattern,{roughness:.96});
   const fabric=material(style.vest,'brushed',{roughness:.94});
-  const plate=mt(style.plate),trim=mt(style.accent,{roughness:.65}),dark=mt(0x30383b),boot=material(0x303539,'brushed',{roughness:.9}),skin=mt(0xc29170,{roughness:.85}),hair=mt(0x3c332b);
+  const plate=mt(style.plate),trim=mt(style.accent,{roughness:.65}),dark=mt(0x30383b),boot=material(0x303539,'brushed',{roughness:.9}),skin=mt(COMPLEXIONS.find(t=>t.id===look.tone)?.color||0xc29170,{roughness:.85}),hair=mt(0x3c332b);
   const pack=material(packStyle.color,'brushed',{roughness:.81}),metal=mt(0x77818a,{metalness:.25,roughness:.5}),badge=mt(color);
   const upper=new THREE.Group();root.add(upper);
   // Single integrated jacket, hips, armour and belt follow the natural body silhouette.
@@ -74,12 +75,15 @@ export function buildOperatorBody(root,look,style,packStyle,color){
   egg(upper,skin,0,1.57,0,.108,.155,.104);
   mesh(upper,loft('head',[[1.574,.015,.02,-.014],[1.59,.053,.061,-.012],[1.622,.079,.079,-.012],[1.68,.092,.089],[1.73,.091,.082],[1.78,.071,.065],[1.8,.006,.006]]),skin);
   for(const side of [-1,1])egg(upper,skin,side*.092,1.668,.002,.036,.055,.032);
-  egg(upper,skin,0,1.659,-.087,.036,.042,.048);
+  egg(upper,skin,0,1.659,-.092,.035,.058,.043);
+  egg(upper,skin,0,1.642,-.103,.046,.022,.025);
+  const iris=mt(0x3c3b34),white=mt(0xd5c9b8),lip=mt((COMPLEXIONS.find(t=>t.id===look.tone)?.color||0xc29170),{roughness:.9});
+  lip.color.multiplyScalar(.68);
   for(const side of [-1,1]){
-    egg(upper,dark,side*.038,1.694,-.081,.034,.014,.013);
+    egg(upper,white,side*.038,1.690,-.079,.034,.015,.015);egg(upper,iris,side*.038,1.690,-.086,.013,.013,.008);
     panel(upper,hair,side*.039,1.710,-.083,.043,.009,.012).rotation.z=side*.12;
   }
-  panel(upper,dark,0,1.622,-.084,.04,.008,.006);
+  egg(upper,lip,0,1.620,-.090,.046,.010,.011);
   const hat=look.h|0;
   if(hat===1){ // patrol cap
     mesh(upper,loft('cap',[[1.733,.102,.10],[1.75,.107,.106],[1.78,.10,.105],[1.81,.078,.08],[1.82,.005,.004]]),fabric);
@@ -100,7 +104,8 @@ export function buildOperatorBody(root,look,style,packStyle,color){
     mesh(upper,loft('helmet',[[1.695,.105,.115,.012],[1.73,.113,.118,.012],[1.78,.116,.105,.01],[1.815,.078,.075,.01],[1.842,.025,.025,.01],[1.845,.003,.003]]),plate);
     for(const side of [-1,1]){panel(upper,dark,side*.104,1.698,0,.032,.09,.104);panel(upper,metal,side*.115,1.722,.012,.012,.034,.045);}
     panel(upper,trim,0,1.716,-.112,.087,.028,.013);
-    panel(upper,dark,0,1.655,-.087,.169,.07,.034);
+    // Helmet has an open face rather than a blocky mask.
+    for(const side of [-1,1])panel(upper,dark,side*.083,1.635,-.015,.015,.113,.025).rotation.z=side*.25;
   }
   // Fitted, rounded backpack with padded sides, seams, zip and shoulder harness.
   mesh(upper,loft('pack-'+look.backpack,[[1.08,.02,.022,.247],[1.11,.145,.087,.237],[1.20,.173,.106,.257],[1.42,.18,.117,.27],[1.53,.15,.093,.248],[1.57,.023,.025,.23]]),pack);
@@ -118,6 +123,8 @@ export function buildOperatorBody(root,look,style,packStyle,color){
     const elbow=egg(aim,uniform,0,0,0,.112,.109,.117);
     arms.push({side,u,f,hand,elbow});
   }
+  // Distinct silhouettes with matching gameplay hitboxes. Scale only body widths.
+  if(look.body==='scout'){upper.scale.x=.88;for(const leg of legs){leg.scale.x=.88;leg.position.x*=.91;}}
   return {upper,legs,knees,feet,aim,arms};
 }
 

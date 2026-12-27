@@ -1,3 +1,6 @@
+import { BattleInventory } from './BattleInventory.js';
+import { BattleVehicles } from './BattleVehicles.js';
+import { weaponFor } from '../../client/shared/expansion.js';
 import { normalizeCosmetics, OUTFITS, GUN_SKINS, CHUTES, BACKPACKS, HEADWEAR } from '../../client/shared/cosmetics.js';
 import { randomUUID } from 'node:crypto';
 import { TICK_RATE, DT, SNAPSHOT_RATE, MATCH, PLAYER, MAX_NAME, PACK, REGEN } from '../../client/shared/constants.js';
@@ -29,7 +32,7 @@ export function normalizeRules(o = {}) {
   const cap = mode === 'br' ? 50 : MATCH.maxPlayers;
   const maxPlayers = clampInt(o.maxPlayers, 2, cap, cap);
   return {
-    mode, map, maxPlayers,
+    mode, map, maxPlayers, squad: mode==='br'&&[2,4].includes(Number(o.squad))?Number(o.squad):1, public: o.public===true,
     killLimit: clampInt(o.killLimit, 5, 100, mode === 'tdm' ? MATCH.teamKillLimit : MATCH.killLimit),
     timeLimitMs: mode === 'br' ? 16 * 60000 : clampInt(o.timeMin, 2, 30, MATCH.timeLimitMs / 60000) * 60000,
     bots: clampInt(o.bots, 0, Math.min(mode === 'br' ? 49 : 8, maxPlayers - 1), 0),
@@ -63,6 +66,7 @@ export class GameRoom {
     this.packs = this.map.packs.map(() => ({ active: true, at: 0 }));
     this.loot = (this.map.loot||[]).map(()=>true);
     this.grenades = [];
+    this.gear=this.mode==='br'?new BattleInventory(this):null;this.transport=this.mode==='br'?new BattleVehicles(this):null;
     this.gid = 0;
     this.votes = new Map();
     this.kicked = new Map(); // ip -> banned until
@@ -104,7 +108,8 @@ export class GameRoom {
       if (p.away) { p.queue.length = 0; if(this.mode==='br'&&this.state==='playing'&&p.alive&&this.zone.active&&!this.zone.contains(p.state.x,p.state.z)){p.hp=Math.max(0,p.hp-this.zone.dps()*DT);if(!p.hp)this.kill(p,p,false,now,'ZONE');} continue; }
       if (p.bot && humans && p.alive) p.brain.think(now);
       if (p.reloadingUntil && now >= p.reloadingUntil) {
-        p.ammo = p.weapon.mag;
+        if(this.gear){const reserve=p.inventory.ammo[p.weapon.id];const n=Math.min(reserve,p.weapon.mag-p.ammo);p.ammo+=n;p.inventory.ammo[p.weapon.id]-=n;this.gear.sync(p);}
+        else p.ammo = p.weapon.mag;
         p.reloadingUntil = 0;
         this.sendAmmo(p, now);
       }
@@ -114,7 +119,8 @@ export class GameRoom {
           let n = 0;
           while (p.queue.length && p.bank >= 1 && n < 3) {
             const inp = p.queue.shift();
-            stepPlayer(p.state, inp, DT, this.map);
+            if(p.downed){inp.z=1;inp.s=0;inp.j=0;}stepPlayer(p.state, inp, DT, this.map);
+            this.transport?.update(p);
             p.seq = inp.seq;
             p.bank -= 1;
             n++;
@@ -129,7 +135,7 @@ export class GameRoom {
             p.hp = Math.min(PLAYER.maxHealth, p.hp + REGEN.perSec * DT);
           }
           if (p.state.drop && n===0) stepPlayer(p.state,{yaw:p.state.yaw,pitch:p.state.pitch},DT,this.map);
-          if (this.mode==='br' && !p.state.drop && this.state==='playing') {this.tryPickup(p,now);this.tryLoot(p,now);}
+          if(this.mode==='br'&&!p.state.drop&&this.state==='playing'){if(p.bot)this.gear.botLoot(p,now);if(p.downed&&now>=p.bleedUntil){this.kill(p,p,false,now,'BLEED');continue;}}
           else if (this.mode!=='br' && p.hp < PLAYER.maxHealth) this.tryPickup(p,now);
         } else p.queue.length = 0;
         p.history.push({ t: now, x: p.state.x, y: p.state.y, z: p.state.z, c: p.state.stance, yw: p.state.yaw });
@@ -140,7 +146,7 @@ export class GameRoom {
       }
     }
 
-    if (this.state === 'playing') {this.stepGrenades(now);if(this.mode==='br'&&this.brField>1&&this.aliveCount()<=1)this.endMatch(now);}
+    if(this.state==='playing'){this.stepGrenades(now);this.gear?.tick(now);if(this.mode==='br'&&this.brField>1&&this.brGroups>1&&this.remainingGroups()<=1)this.endMatch(now);}
 
     if (now - this.lastSnapAt >= 1000 / SNAPSHOT_RATE - 2) {
       this.lastSnapAt = now;
@@ -149,15 +155,34 @@ export class GameRoom {
   }
 
   aliveCount() { let n = 0; for (const p of this.players.values()) if (p.alive && !p.spectator) n++; return n; }
+  remainingGroups(){return this.rules.squad>1?new Set([...this.players.values()].filter(p=>p.alive&&!p.spectator).map(p=>p.team)).size:this.aliveCount();}
+  assignSquad(){const counts=new Map();for(const p of this.players.values())if(p.team>=0)counts.set(p.team,(counts.get(p.team)||0)+1);for(let i=0;i<this.rules.maxPlayers;i++)if((counts.get(i)||0)<this.rules.squad)return i;return 0;}
+  interact(p,d){if(!d||typeof d!=='object'||!this.gear)return;
+    if(d.action==='pickup')this.gear.pickup(p,d.id);
+    else if(d.action==='use')this.gear.use(p,d.kind);
+    else if(d.action==='drop')this.gear.drop(p,d.kind,d.key);
+    else if(d.action==='vehicle')this.transport.enter(p,d.id);
+    else if(d.action==='revive'&&this.state==='playing'&&p.alive&&!p.downed&&!p.away&&!p.vehicle&&!p.state.drop&&this.rules.squad>1){
+      const q=this.players.get(String(d.id));if(q&&q!==p&&q.alive&&q.downed&&q.team===p.team&&Math.hypot(q.state.x-p.state.x,q.state.z-p.state.z)<2.5&&Math.abs(q.state.y-p.state.y)<1.5){q.downed=false;q.hp=35;q.bleedUntil=0;this.toPlayer(q,'revived',{hp:35});this.sys(p,'Teammate revived');}
+    }
+    else if(d.action==='marker'&&p.alive&&p.team>=0&&Number.isFinite(d.x)&&Number.isFinite(d.z)&&Math.abs(d.x)<=this.map.half&&Math.abs(d.z)<=this.map.half){for(const q of this.players.values())if(q.team===p.team&&!q.bot)this.toPlayer(q,'teamMarker',{id:p.id,name:p.name,x:d.x,z:d.z});}
+  }
   timeLeft(now = Date.now()) { return Math.max(0, (this.state === 'warmup' ? this.startAt : this.matchEndsAt) - now); }
 
   beginBR(now) {
     this.state = 'playing';
     this.matchEndsAt = now + this.rules.timeLimitMs;
     this.zone.reset();
-    this.zone.start(now);
-    for (const p of this.players.values()) if (p.alive) { this.respawn(p,now,false,true);p.protectedUntil=now+16000; }
-    this.brField=this.aliveCount();
+    this.zone.start(now);this.gear.reset();this.transport.reset();
+    const anchors=new Map();
+    for(const p of this.players.values())if(p.alive){
+      const a=this.rules.squad>1?anchors.get(p.team):null;
+      const override=a?{x:a.x+Math.cos(a.n*2)*8,z:a.z+Math.sin(a.n*2)*8,yaw:a.yaw}:null;
+      if(override){override.y=groundAt(this.map,override.x,override.z);a.n++;}
+      const sp=this.respawn(p,now,false,true,override);if(this.rules.squad>1&&!a)anchors.set(p.team,{...sp,n:1});
+      p.protectedUntil=now+16000;
+    }
+    this.brField=this.aliveCount();this.brGroups=this.remainingGroups();
     this.io.to(this.channel).emit('match', { s: 'playing', tl: this.rules.timeLimitMs, map: this.map.id });
     this.broadcastLobby();
   }
@@ -230,13 +255,14 @@ export class GameRoom {
       if (bot) this.removePlayer(bot); // humans take a bot's slot
     }
     if (!this.humanCount()) this.resetMatchState(now); // a room with only bots starts fresh when the first player arrives
-    const team = this.mode === 'tdm' ? this.assignTeam(prefTeam) : -1;
+    const team = this.mode === 'tdm' ? this.assignTeam(prefTeam) : this.rules.squad>1?this.assignSquad():-1;
     const sk = normalizeCosmetics(skin);
-    const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), team >= 0 ? team : sk.c);
+    const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), team>=0?team%8:sk.c);
     p.team = team;
     p.skin = sk;
     this.players.set(p.id, p);
     if (this.mode === 'br' && this.state !== 'warmup') {
+      this.gear.start(p);
       p.alive = false; p.spectator = true; p.eliminated = true; p.respawnAt = 0; // joined too late: watch the match
       p.state = createState(this.zone.cx, groundAt(this.map,this.zone.cx,this.zone.cz), this.zone.cz, 0, 0);
     } else this.respawn(p, now, true);
@@ -248,10 +274,10 @@ export class GameRoom {
   addBot() {
     const now = Date.now();
     const base = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
-    const team = this.mode === 'tdm' ? this.assignTeam(null) : -1;
+    const team = this.mode === 'tdm' ? this.assignTeam(null) : this.rules.squad>1?this.assignSquad():-1;
     const random=items=>items[Math.floor(Math.random()*items.length)].id;
     const skin = normalizeCosmetics({c:Math.floor(Math.random()*8),h:Math.floor(Math.random()*HEADWEAR.length),outfit:random(OUTFITS),guns:Object.fromEntries(WEAPON_ORDER.map(w=>[w,random(GUN_SKINS)])),chute:random(CHUTES),backpack:random(BACKPACKS)});
-    const p = new Player(randomUUID().slice(0, 8), null, this.uniqueName(`BOT_${base}`), team >= 0 ? team : skin.c);
+    const p = new Player(randomUUID().slice(0, 8), null, this.uniqueName(`BOT_${base}`), team>=0?team%8:skin.c);
     p.team = team; p.skin = skin; p.bot = true;
     this.players.set(p.id, p);
     this.respawn(p, now, true);
@@ -262,7 +288,7 @@ export class GameRoom {
   }
 
   removePlayer(p) {
-    clearTimeout(p.awayTimer);
+    clearTimeout(p.awayTimer);this.transport?.exit(p,true);
     if (!this.players.delete(p.id)) return;
     this.votes.delete(p.id);
     this.io.to(this.channel).emit('playerLeft', { id: p.id, name: p.name });
@@ -304,8 +330,8 @@ export class GameRoom {
     return false;
   }
 
-  respawn(p, now, silent = false, drop = false) {
-    const sp = this.spawns.pick(this.players, p, now, this.map);
+  respawn(p, now, silent = false, drop = false, override=null) {
+    const sp = override||this.spawns.pick(this.players, p, now, this.map);
     p.state = createState(sp.x, sp.y+(drop?(p.bot?60:115):0), sp.z, sp.yaw, 0);
     p.state.drop=drop;p.state.onGround=!drop;p.armor=0;p.unlocked=this.mode==='br'?2:15;p.nextFireAt=0;p.nextNadeAt=0;
     p.hp = PLAYER.maxHealth;
@@ -314,7 +340,7 @@ export class GameRoom {
     if(this.mode==='br') p.weapon=WEAPONS.smg;
     else if (p.bot) p.weapon = WEAPONS[['ar', 'smg', 'sg'][Math.floor(Math.random() * 3)]];
     p.ammo = p.mags[p.weapon.id];
-    p.grenades = 2;
+    p.grenades = 2;p.vehicle=null;p.downed=false;p.bleedUntil=0;if(this.gear)this.gear.start(p);
     p.reloadingUntil = 0;
     p.respawnAt = 0;
     p.lastDamageAt = 0;
@@ -323,8 +349,8 @@ export class GameRoom {
     p.bank = 5;
     p.history.length = 0;
     if (p.brain) { p.brain.yaw = sp.yaw; p.brain.pitch = 0; p.brain.target = null; p.brain.wp = null; }
-    if (!silent) {
-      this.toPlayer(p, 'respawn', { x: sp.x, y: p.state.y, z: sp.z, yaw: sp.yaw, drop: !!drop, unlocked:p.unlocked, armor:p.armor, hp: p.hp, ammo: p.ammo, mags: p.mags, weapon: p.weapon.id, g: p.grenades, map: this.map.id });
+    if (!silent || this.mode==='br'&&drop) {
+      this.toPlayer(p, 'respawn', { x: sp.x, y: p.state.y, z: sp.z, yaw: sp.yaw, drop: !!drop, unlocked:p.unlocked, armor:p.armor, hp: p.hp, ammo: p.ammo, mags: p.mags, weapon: p.weapon.id, g: p.grenades, inventory:p.inventory, map: this.map.id });
     }
     return sp;
   }
@@ -337,7 +363,7 @@ export class GameRoom {
   // ---- combat ----
   handleShoot(p, data) {
     const now = Date.now();
-    if (this.state !== 'playing' || !p.alive || p.away || p.state.drop || now < p.reloadingUntil) return;
+    if (this.state !== 'playing' || !p.alive || p.away || p.state.drop || p.downed || p.vehicle || p.state.swim || p.state.climb || (this.gear&&!p.inventory.guns[p.weapon.id]) || now < p.reloadingUntil) return;
     const w = p.weapon;
     if (p.ammo <= 0) { this.startReload(p, now); return; }
     if (now < p.nextFireAt - 20) return;
@@ -346,7 +372,7 @@ export class GameRoom {
 
     const st = p.state;
     const speed = Math.hypot(st.vx, st.vz);
-    const spread = ((w.spreadBase + (speed > 0.5 ? w.spreadMove : 0) + (st.onGround ? 0 : w.spreadAir)) * (st.stance === 1 ? 0.6 : st.stance === 2 ? 0.4 : 1) * (data.ads ? w.adsSpread : 1) * Math.PI) / 180;
+    const spread = ((w.spreadBase + (speed > 0.5 ? w.spreadMove : 0) + (st.onGround ? 0 : w.spreadAir)) * (st.stance === 1 ? 0.6 : st.stance === 2 ? 0.4 : 1) * (data.ads ? w.adsSpread*(p.inventory?.optics[w.id] ? .85 : 1) : 1) * Math.PI) / 180;
     const baseYaw = num(data.yaw, st.yaw);
     const basePitch = clamp(num(data.pitch, st.pitch), -1.55, 1.55);
     const eye = eyeOf(st);
@@ -387,9 +413,10 @@ export class GameRoom {
   }
 
   handleSwitch(p, id) {
-    const w = WEAPONS[id];
+    if(!WEAPON_ORDER.includes(id))return;
+    const w = this.gear&&WEAPON_ORDER.includes(id)?weaponFor(p.inventory,id):WEAPONS[id];
     const now = Date.now();
-    if (!w || (this.mode==='br' && !(p.unlocked&(1<<WEAPON_ORDER.indexOf(id)))) || this.state !== 'playing' || !p.alive || p.away || w === p.weapon) return;
+    if (!w || (this.mode==='br' && !(p.unlocked&(1<<WEAPON_ORDER.indexOf(id)))) || this.state !== 'playing' || !p.alive || p.away || p.downed || p.vehicle || w === p.weapon) return;
     p.mags[p.weapon.id] = p.ammo;
     p.weapon = w;
     p.ammo = p.mags[w.id];
@@ -403,25 +430,25 @@ export class GameRoom {
   }
 
   startReload(p, now) {
-    if (!p.alive || now < p.reloadingUntil || p.ammo >= p.weapon.mag) return;
+    if (!p.alive || p.downed || p.vehicle || (this.gear&&(!p.inventory.guns[p.weapon.id]||!p.inventory.ammo[p.weapon.id])) || now < p.reloadingUntil || p.ammo >= p.weapon.mag) return;
     p.reloadingUntil = now + p.weapon.reloadMs;
     this.sendAmmo(p, now);
   }
 
   sendAmmo(p, now) {
-    this.toPlayer(p, 'ammo', { w: p.weapon.id, a: p.ammo, r: Math.max(0, p.reloadingUntil - now), g: p.grenades });
+    this.toPlayer(p, 'ammo', { w: p.weapon.id, a: p.ammo, r: Math.max(0, p.reloadingUntil - now), g: p.grenades, reserve:p.inventory?.ammo[p.weapon.id] });
   }
 
   // ---- grenades ----
   handleGrenade(p, data) {
     const now = Date.now();
-    if (this.state !== 'playing' || !p.alive || p.away || p.state.drop || p.grenades <= 0 || now < p.nextNadeAt) return;
+    if (this.state !== 'playing' || !p.alive || p.away || p.state.drop || p.downed || p.vehicle || p.grenades <= 0 || now < p.nextNadeAt) return;
     const st = p.state;
     const yaw = num(data.yaw, st.yaw), pitch = clamp(num(data.pitch, st.pitch), -1.4, 1.4);
     const cp = Math.cos(pitch);
     const d = [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
     const eye = eyeOf(st);
-    p.grenades--;
+    p.grenades--;if(this.gear){p.inventory.frag--;this.gear.sync(p);}
     p.nextNadeAt = now + 900;
     this.grenades.push({
       id: ++this.gid, owner: p, t: 0,
@@ -478,17 +505,18 @@ export class GameRoom {
   }
 
   damage(att, vic, dmg, head, now, tag) {
-    if(this.state!=='playing'||!vic.alive)return;
+    if(this.state!=='playing'||!vic.alive||(att!==vic&&att.team>=0&&att.team===vic.team))return;
     if(this.mode==='br'){const absorbed=Math.min(vic.armor||0,Math.ceil(dmg*.45));vic.armor-=absorbed;dmg-=absorbed;}
     vic.hp = Math.max(0, vic.hp - dmg);
     vic.lastDamageAt = now;
     this.toPlayer(att, 'hit', { d: dmg, h: head ? 1 : 0, k: vic.hp <= 0 ? 1 : 0 });
     this.toPlayer(vic, 'damaged', { hp: Math.ceil(vic.hp), f: [r2(att.state.x), r2(att.state.z)] });
-    if (vic.hp <= 0) this.kill(att, vic, head, now, tag);
+    if(vic.hp<=0){if(this.rules.squad>1&&!vic.downed&&att!==vic&&[...this.players.values()].some(q=>q!==vic&&q.team===vic.team&&q.alive&&!q.downed)){vic.downed=true;vic.hp=35;vic.bleedUntil=now+30000;this.transport?.exit(vic,true);this.toPlayer(vic,'downed',{ms:30000});}else this.kill(att,vic,head,now,tag);}
   }
 
   kill(att, vic, head, now, tag) {
     if(!vic.alive||this.state!=='playing')return;
+    this.transport?.exit(vic,true);this.gear?.death(vic);vic.downed=false;
     vic.alive = false;
     vic.deaths++;
     vic.streak = 0;
@@ -514,7 +542,7 @@ export class GameRoom {
     if (att !== vic && this.mode!=='br') this.checkStreak(att, now);
     this.broadcastScores();
     if (this.mode === 'br') {
-      if (this.aliveCount() <= 1) this.endMatch(now, [...this.players.values()].find((q) => q.alive && !q.spectator) || null);
+      if (this.remainingGroups() <= 1&&this.brGroups>1) this.endMatch(now, [...this.players.values()].find((q) => q.alive && !q.spectator) || null);
     } else if (this.mode === 'tdm') { if (att.team >= 0 && this.teamKills[att.team] >= this.rules.killLimit) this.endMatch(now); }
     else if (att.kills >= this.rules.killLimit) this.endMatch(now, att);
   }
@@ -548,7 +576,7 @@ export class GameRoom {
       text = text.replace(BAD_WORDS, (m) => '*'.repeat(m.length));
       if (!text) return;
     }
-    const team = !!data.team && this.mode === 'tdm' && p.team >= 0;
+    const team = !!data.team && (this.mode === 'tdm'||this.rules.squad>1) && p.team >= 0;
     const msg = { id: p.id, n: p.name, t: p.team, m: text, tm: team ? 1 : 0, v: voice };
     if (team) { for (const q of this.players.values()) if (q.team === p.team && !q.away) this.toPlayer(q, 'chat', msg); }
     else this.io.to(this.channel).emit('chat', msg);
@@ -612,7 +640,7 @@ export class GameRoom {
     this.votes.clear();
     const board = this.sorted();
     let w;
-    if(this.mode==='br'){const q=winner||[...this.players.values()].filter(p=>p.alive&&!p.spectator).sort((a,b)=>b.hp-a.hp||b.kills-a.kills)[0];w=q?{id:q.id,n:q.name,k:q.kills}:null;}
+    if(this.mode==='br'){const q=winner||[...this.players.values()].filter(p=>p.alive&&!p.spectator).sort((a,b)=>b.hp-a.hp||b.kills-a.kills)[0];w=q?{id:q.id,n:this.rules.squad>1?'SQUAD '+(q.team+1):q.name,k:q.kills,team:q.team}:null;}
     else if (this.mode === 'tdm') {
       const [r, b] = this.teamKills;
       w = r === b ? { n: 'DRAW', k: r, team: -1 } : { n: r > b ? 'RED TEAM' : 'BLUE TEAM', k: Math.max(r, b), team: r > b ? 0 : 1 };
@@ -624,7 +652,8 @@ export class GameRoom {
     for (const p of this.players.values()) {
       if (p.spectator) continue;
       this.rec(p, 'matches');
-      const won = this.mode === 'tdm' ? w.team >= 0 && p.team === w.team : w && w.id === p.id;
+      const won = this.mode === 'tdm'||this.rules.squad>1 ? w&&w.team >= 0 && p.team === w.team : w && w.id === p.id;
+      this.rec(p,'xp',100+p.kills*35+(won?200:0));
       if (won) this.rec(p, 'wins');
       if (this.mode === 'br') {
         const total = this.brField || this.players.size, place = won ? 1 : p.place || total;
@@ -678,7 +707,7 @@ export class GameRoom {
       mapName: this.map.name,
       killLimit: this.rules.killLimit,
       timeMin: Math.round(this.rules.timeLimitMs / 60000),
-      bots: this.rules.bots,
+      bots: this.rules.bots, squad:this.rules.squad,
       tk: this.teamKills,
       names: [...this.players.values()].map((p) => ({ n: p.name, k: p.kills, t: p.team })),
     };
@@ -694,7 +723,7 @@ export class GameRoom {
         yaw: r3(s.yaw), pitch: r3(s.pitch),
         hp: Math.ceil(p.hp), a: p.alive ? 1 : 0, g: s.onGround ? 1 : 0,
         sq: p.seq, pr: now < p.protectedUntil ? 1 : 0,
-        w: WEAPON_ORDER.indexOf(p.weapon.id), drop:s.drop?1:0, armor:p.armor||0, unlocked:p.unlocked||15,
+        w: WEAPON_ORDER.indexOf(p.weapon.id), drop:s.drop?1:0, armor:p.armor||0, unlocked:p.unlocked??15, armed:!this.gear||!!p.inventory?.guns[p.weapon.id], vehicle:s.vehicle||null, down:p.downed?1:0, swim:s.swim?1:0, climb:s.climb?1:0,
         c: s.stance, sl: r2(s.slide), sd: r2(s.slideCd), sx: r2(s.sx), sz: r2(s.sz), tm: p.team,
     };
   }
@@ -726,15 +755,15 @@ export class GameRoom {
     }
     let pk = 0;
     this.packs.forEach((x, i) => { if (x.active) pk |= 1 << i; });
-    let lo=0;this.loot.forEach((v,i)=>{if(v)lo|=1<<i;});
+    let lo=0;pk=0;
     const base = { lo, t: now, m: { s: this.state, tl: this.timeLeft(now) }, pk, tk: this.teamKills, z: this.zone.pack(now), al: this.aliveCount() };
     for (const h of this.players.values()) {
       if (h.bot || h.away || !h.socketId) continue;
       const hx = h.state.x, hz = h.state.z, all = !h.alive;
       const near = [];
-      for (const { p, row } of rows) if (all || p === h || Math.hypot(p.state.x - hx, p.state.z - hz) < 320) near.push(row);
+      for (const { p, row } of rows) if (all || p === h || (h.team>=0&&h.team===p.team) || Math.hypot(p.state.x - hx, p.state.z - hz) < 320) near.push(row);
       const gr = this.grenades.filter((g) => Math.hypot(g.x - hx, g.z - hz) < 320).map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z)]);
-      this.io.to(h.socketId).volatile.emit('snap', { ...base, gr, p: near });
+      this.io.to(h.socketId).volatile.emit('snap', { ...base, gr, p: near, items:this.gear.nearby(h).map(({contents,...o})=>o), vehicles:this.transport.nearby(h) });
     }
   }
 }

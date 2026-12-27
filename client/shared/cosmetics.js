@@ -22,6 +22,8 @@ export const OUTFITS = Object.freeze([
   {id:'pilot',name:'Skyline Pilot',cloth:0x416d88,vest:0x273d4d,plate:0x7599aa,accent:0xf1aa4c,pattern:'brushed'},
   {id:'expedition',name:'Expedition',cloth:0x967c51,vest:0x434f42,plate:0x9b956c,accent:0xafd3a0,pattern:'camo'}
 ]);
+export const OPERATORS=Object.freeze([{id:'field',name:'Field operator',color:0x87958b},{id:'scout',name:'Scout operator',color:0xa09a84}]);
+export const COMPLEXIONS=Object.freeze([{id:'warm',name:'Warm',color:0xc29170},{id:'deep',name:'Deep',color:0x80513e},{id:'light',name:'Light',color:0xe0b49b},{id:'olive',name:'Olive',color:0xab805c}]);
 export const HEADWEAR = ['Helmet','Cap','Beanie','Hood','Visor','Recon wrap'];
 export const CHUTES = Object.freeze([
   {id:'sand',name:'Sandstorm',primary:0xe5b450,accent:0x493d33},
@@ -45,7 +47,7 @@ export const chuteSkin=id=>pick(CHUTES,id);
 export const backpack=id=>pick(BACKPACKS,id);
 export function normalizeCosmetics(raw) {
   const r=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
-  return {c:index(r.c,7),h:index(r.h,HEADWEAR.length-1),outfit:outfit(r.outfit).id,
+  return {c:index(r.c,7),h:index(r.h,HEADWEAR.length-1),body:pick(OPERATORS,r.body).id,tone:pick(COMPLEXIONS,r.tone).id,outfit:outfit(r.outfit).id,
     guns:Object.fromEntries(WEAPON_ORDER.map(w=>[w,gunSkin(r.guns?.[w]).id])),
     chute:chuteSkin(r.chute).id,backpack:backpack(r.backpack).id};
 }

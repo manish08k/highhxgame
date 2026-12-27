@@ -44,6 +44,15 @@ export class Bot {
     const map = room.map;
     let cand = null;
     const z = room.zone;
+    if(room.gear&&!p.unlocked){let bd=Infinity;for(const o of room.gear.items.values())if(o.kind==='gun'){const d=Math.hypot(o.x-p.state.x,o.z-p.state.z);if(d<bd){bd=d;cand=[o.x,o.z];}}
+      if(cand&&(!z?.active||z.contains(p.state.x,p.state.z))){
+        const h=map.houses.find(h=>Math.abs(cand[0]-h.x)<h.w/2&&Math.abs(cand[1]-h.z)<h.d/2);
+        if(h&&!(Math.abs(p.state.x-h.x)<h.w/2-0.2&&Math.abs(p.state.z-h.z)<h.d/2+1.8)){
+          const sign=p.state.z>h.z?1:-1;const door=[h.x,h.z+sign*(h.d/2+1.1)];
+          if(Math.hypot(p.state.x-door[0],p.state.z-door[1])>1.5)cand=door;
+        }
+        this.wp=cand;this.wpUntil=now+4000;return;}}
+
     if (z && z.active && Math.hypot(p.state.x-z.nx,p.state.z-z.nz)>z.nr*.8) cand = [z.nx, z.nz]; // run for the circle
     else if (z && z.active) {
       const inside = [...map.spawns, ...map.packs].filter(([x, zz]) => Math.hypot(x - z.cx, zz - z.cz) < z.r * 0.85);
@@ -74,7 +83,7 @@ export class Bot {
     }
     let f = 0, b = 0, l = 0, r = 0, s = 0, j = 0;
     let wantYaw = this.yaw, wantPitch = 0;
-    const t = this.target;
+    const t = room.gear&&!p.unlocked?null:this.target;
 
     if (t && !st.drop && !(room.zone?.active&&!room.zone.contains(st.x,st.z))) {
       const dx = t.state.x - st.x, dz = t.state.z - st.z, dist = Math.hypot(dx, dz);

@@ -20,7 +20,7 @@ function natureChunks(root,geo,material,items,shadow=false){
 }
 function texture(kind='terrain') {
   const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d'),r=seeded(73),im=g.createImageData(128,128);
-  for(let i=0;i<im.data.length;i+=4){const a=kind==='roof'?155+((i/4)%128%12<2?45:0)+r()*25:kind==='wall'?211+r()*40:150+r()*105;im.data[i]=im.data[i+1]=im.data[i+2]=a;im.data[i+3]=255;}
+  for(let i=0;i<im.data.length;i+=4){const x=(i/4)%128,y=Math.floor(i/4/128),noise=r()*13;let a=kind==='roof'?175+(x%16<2?35:0)+noise:kind==='floor'?(y%16<2?133:196+17*Math.sin(x*.12+y*.8)+8*Math.sin(x*.49)+noise):kind==='wall'?214+6*Math.sin(x*.14)*Math.cos(y*.13)+noise:150+r()*90;if(kind==='floor'&&(x+(Math.floor(y/16)%2)*32)%64<1)a*=.77;im.data[i]=im.data[i+1]=im.data[i+2]=a;im.data[i+3]=255;}
   g.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
 }
 export function buildIslandWorld(scene,map,quality='high') {
@@ -31,12 +31,12 @@ export function buildIslandWorld(scene,map,quality='high') {
     vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader:cloudShader
   }));root.add(sky);
-  root.add(new THREE.HemisphereLight(0xe2ecff,0x83795b,1.55));
+  const hemi=new THREE.HemisphereLight(0xe2ecff,0x83795b,1.55);root.add(hemi);
   const sun=new THREE.DirectionalLight(0xffedd0,2.35);sun.position.set(-30,100,20);sun.castShadow=true;const shadowSize=quality==='ultra'?3072:quality==='high'?2048:1024;sun.shadow.mapSize.set(shadowSize,shadowSize);sun.shadow.normalBias=.04;
   Object.assign(sun.shadow.camera,{left:-58,right:58,top:58,bottom:-58,near:1,far:240});sun.shadow.bias=-.00025;root.add(sun,sun.target);
   // Real terrain triangles exactly match the shared collision heightfield.
   const n=map.half*2/TERRAIN_STEP+1, pos=[], colors=[], uv=[], ix=[], c=new THREE.Color();
-  const grass=new THREE.Color(0x789451), dark=new THREE.Color(0x4d713c), sand=new THREE.Color(0xcdb78a), hill=new THREE.Color(0x8d8c7a), soil=new THREE.Color(0xa59463);
+  const grass=new THREE.Color(0x8b9861), dark=new THREE.Color(0x4d6a41), sand=new THREE.Color(0xcdb78a), hill=new THREE.Color(0x8d8c7a), soil=new THREE.Color(0xa59463);
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const x=i*TERRAIN_STEP-map.half,z=j*TERRAIN_STEP-map.half,y=groundAt(map,x,z);
     const v=.48+.29*Math.sin(x*.043)*Math.cos(z*.038)+.19*Math.sin((x+z)*.073);
@@ -76,13 +76,25 @@ export function buildIslandWorld(scene,map,quality='high') {
   const asphalt=surfaceTexture('asphalt');
   roadMesh(shoulders,shoulderIx,mat(0x9a8b6b,{side:THREE.DoubleSide,map:asphalt}));
   roadMesh(roadPos,roadIdx,mat(0x575c60,{side:THREE.DoubleSide,map:asphalt}));
-  const pavement=[],trim=[],roofs=[],build=[],roofBuild=[],facades=[];
+  const pavement=[],interior=[],trim=[],roofs=[],build=[],roofBuild=[],facades=[],furniture=[],furnitureDetail=[];
   for(const b of map.colliders){
     if(b.type==='trunk'||b.type==='rock')continue;
+    if(['bed','desk','shelf','warehousecrate'].includes(b.type)){
+      const x=(b.minX+b.maxX)/2,y=(b.minY+b.maxY)/2,z=(b.minZ+b.maxZ)/2,w=b.maxX-b.minX,h=b.maxY-b.minY,d=b.maxZ-b.minZ;
+      furniture.push({x,y,z,w,h,d,color:b.color});
+      if(b.type==='bed'){furnitureDetail.push({x,y:b.maxY+.06,z,w:w*.96,h:.12,d:d*.93,color:0xd3c8b6},{x,y:b.maxY+.13,z:z-d*.33,w:.94,h:.14,d:.48,color:0xe6ddd1});}
+      if(b.type==='desk')furnitureDetail.push({x,y:b.maxY+.055,z,w:w+.08,h:.11,d:d+.09,color:0x8b7251});
+      if(b.type==='shelf'||b.type==='warehousecrate')for(let i=0;i<3;i++)furnitureDetail.push({x,y:b.minY+h*(i+.5)/3,z:z+d/2+.025,w:w*.87,h:.05,d:.06,color:0xb1a18a});
+      continue;
+    }
     (b.type==='houseroof'?roofBuild:build).push({x:(b.minX+b.maxX)/2,y:(b.minY+b.maxY)/2,z:(b.minZ+b.maxZ)/2,w:b.maxX-b.minX,h:b.maxY-b.minY,d:b.maxZ-b.minZ,color:b.color||0x9e998b});
   }
   for(const h of map.houses){
     pavement.push({x:h.x,y:h.y+.025,z:h.z,w:h.w+.6,h:.05,d:h.d+1.4,color:0xb9b6a9});
+    interior.push({x:h.x,y:h.y+.065,z:h.z,w:h.w-.4,h:.035,d:h.d-.4,color:h.kind==='home'?0xb29978:0xb2b6b4});
+    // Interior skirting and ceiling fixtures are separate lightweight instanced details.
+    for(const side of [-1,1]){trim.push({x:h.x+side*(h.w/2-.23),y:h.y+.15,z:h.z,w:.055,h:.3,d:h.d-.42,color:0x8c8272});}
+    furnitureDetail.push({x:h.x,y:h.y+h.h-.08,z:h.z,w:1.5,h:.12,d:.28,color:0xe7dfc2});
     // Window trim, roof fascia and roof-mounted vents add human-scale architectural detail.
     for(const side of [-1,1]){
       for(const z of [h.z-1.2,h.z+1.2])trim.push({x:h.x+side*h.w/2,y:h.y+1.7,z,w:.47,h:1.45,d:.12,color:0x513d31});
@@ -101,9 +113,12 @@ export function buildIslandWorld(scene,map,quality='high') {
   instances(root,boxGeo.clone(),mat(0xffffff,{map:texture('wall')}),build,true);
   instances(root,boxGeo.clone(),mat(0xffffff,{map:texture('roof')}),roofBuild,true);
   instances(root,boxGeo.clone(),mat(0xffffff),pavement);
+  natureChunks(root,boxGeo.clone(),mat(0xffffff,{map:texture('floor')}),interior);
+  natureChunks(root,boxGeo.clone(),mat(0xffffff,{map:texture('wall')}),furniture,true);natureChunks(root,boxGeo.clone(),mat(0xffffff),furnitureDetail);
   instances(root,boxGeo.clone(),mat(0xffffff),trim);
   instances(root,boxGeo.clone(),mat(0xffffff,{map:texture('wall')}),facades);
   instances(root,boxGeo.clone(),mat(0xffffff),roofs,true);
+  const ladderParts=[];for(const l of map.ladders||[]){for(const x of [-.38,.38])ladderParts.push({x:l.x+x,y:(l.bottom+l.top)/2,z:l.z,w:.065,h:l.top-l.bottom,d:.065,color:0xb3b7ad});for(let y=l.bottom+.3;y<l.top;y+=.36)ladderParts.push({x:l.x,y,z:l.z,w:.76,h:.055,d:.075,color:0xb3b7ad});}instances(root,boxGeo.clone(),mat(0xffffff,{metalness:.28}),ladderParts);
   // Airfield runway and markings.
   const air=map.locations.find(p=>p.kind==='airfield');
   const runway=[],runIx=[];strip(air.x-105,air.z,air.x+105,air.z,19,runway,runIx);
@@ -137,10 +152,19 @@ export function buildIslandWorld(scene,map,quality='high') {
   for(let i=0;i<4200;i++){const x=(rand()-.5)*1800,z=(rand()-.5)*1800,y=groundAt(map,x,z);if(y<5||roadDistance(x,z)<8||map.locations.some(p=>Math.hypot(x-p.x,z-p.z)<94))continue;scrub.push({x,y:y+.18,z,w:.4+rand()*.6,h:.28+rand()*.28,d:.4+rand()*.7,color:rand()<.5?0x849447:0x5d833c});}
   natureChunks(root,new THREE.IcosahedronGeometry(1,0),mat(0xffffff),scrub);
   const updateGrass=makeGrass(root,map,quality);
-  const packs=map.packs.map(([x,z])=>{const p=buildHealthPack(root,x,z);p.position.y=groundAt(map,x,z);return p;});
-  const loot=map.loot.map(([x,z,id])=>{const group=new THREE.Group(),y=groundAt(map,x,z);group.position.set(x,y+.25,z);const crate=new THREE.Mesh(new THREE.BoxGeometry(1.25,.45,.7),mat(id==='sn'?0xb58f39:id==='ar'?0x426e9b:0x8a689d,{emissive:0x354066,emissiveIntensity:.35}));group.add(crate);const ring=new THREE.Mesh(new THREE.TorusGeometry(.86,.04,5,24),new THREE.MeshBasicMaterial({color:0x9fd8f2}));ring.rotation.x=-Math.PI/2;ring.position.y=-.12;group.add(ring);root.add(group);return group;});
+  const packs=map.packs.map(([x,z])=>{const p=buildHealthPack(root,x,z);p.position.y=groundAt(map,x,z);p.visible=false;return p;});
+  const loot=map.loot.map(([x,z,id])=>{const group=new THREE.Group(),y=groundAt(map,x,z);group.position.set(x,y+.25,z);const crate=new THREE.Mesh(new THREE.BoxGeometry(1.25,.45,.7),mat(id==='sn'?0xb58f39:id==='ar'?0x426e9b:0x8a689d,{emissive:0x354066,emissiveIntensity:.35}));group.add(crate);const ring=new THREE.Mesh(new THREE.TorusGeometry(.86,.04,5,24),new THREE.MeshBasicMaterial({color:0x9fd8f2}));ring.rotation.x=-Math.PI/2;ring.position.y=-.12;group.add(ring);root.add(group);group.visible=false;return group;});
   const zone=new THREE.Mesh(new THREE.CylinderGeometry(1,1,1,144,1,true),new THREE.MeshBasicMaterial({color:0x65c8ff,transparent:true,opacity:.19,side:THREE.DoubleSide,depthWrite:false}));zone.visible=false;root.add(zone);
   const ring=new THREE.Mesh(new THREE.TorusGeometry(1,.003,5,144),new THREE.MeshBasicMaterial({color:0x73d9ff,transparent:true,opacity:.8}));ring.rotation.x=-Math.PI/2;ring.visible=false;root.add(ring);
   const updateZone=z=>{if(!z||!z[6]){zone.visible=ring.visible=false;return;}zone.visible=ring.visible=true;zone.position.set(z[0],55,z[1]);zone.scale.set(Math.max(.1,z[2]),150,Math.max(.1,z[2]));ring.position.set(z[0],.3,z[1]);ring.scale.setScalar(Math.max(.1,z[2]));};
-  return {root,sky,sun,packs,loot,updateZone,updateVisuals(cam,now){updateGrass(cam);waves.offset.set(now*.000012,now*.000008);},dispose(){scene.remove(root);const gs=new Set(),ms=new Set();root.traverse(o=>{if(o.geometry)gs.add(o.geometry);if(o.material)for(const m of [].concat(o.material))ms.add(m);});gs.forEach(g=>g.dispose());const textures=new Set();ms.forEach(m=>{if(m.map)textures.add(m.map);if(m.bumpMap)textures.add(m.bumpMap);m.dispose();});textures.forEach(t=>t.dispose());sun.shadow.dispose();}};
+  // Weather phases change the lighting and visibility; no expensive full-screen postprocessing.
+  let weather=-1;const rainCount=quality==='low'?0:quality==='balanced'?300:700, rainPos=new Float32Array(rainCount*6), rainGeo=new THREE.BufferGeometry();
+  rainGeo.setAttribute('position',new THREE.BufferAttribute(rainPos,3));const rain=new THREE.LineSegments(rainGeo,new THREE.LineBasicMaterial({color:0xc5d8df,transparent:true,opacity:.32}));rain.frustumCulled=false;rain.visible=false;root.add(rain);
+  const rr=seeded(3512),drops=Array.from({length:rainCount},()=>[rr()*50-25,rr()*18,rr()*50-25]);
+  function updateWeather(cam,now,timeLeft=960000){
+    const phase=Math.floor(Math.max(0,960000-timeLeft)/180000)%3;
+    if(phase!==weather){weather=phase;sun.intensity=[2.35,1.4,.85][phase];hemi.intensity=[1.55,1.45,1.25][phase];sun.color.setHex([0xffedd0,0xc9d9e6,0xeabe8c][phase]);sky.material.uniforms.top.value.setHex([0x377dc0,0x6a818e,0x536e92][phase]);sky.material.uniforms.horizon.value.setHex([0xd6e6eb,0xb5c5ca,0xe7ba9a][phase]);scene.fog.color.setHex([0xc4d6de,0xa9bbc0,0xc4b0a4][phase]);scene.fog.near=[430,100,260][phase];scene.fog.far=[1850,680,1150][phase];rain.visible=phase===1&&rainCount>0;}
+    if(rain.visible){rain.position.copy(cam);for(let i=0;i<drops.length;i++){const a=drops[i],y=(a[1]-now*.011)%18;const h=(y+18)%18-7,k=i*6;rainPos[k]=a[0];rainPos[k+1]=h;rainPos[k+2]=a[2];rainPos[k+3]=a[0]+.12;rainPos[k+4]=h-.54;rainPos[k+5]=a[2];}rainGeo.attributes.position.needsUpdate=true;}
+  }
+  return {root,sky,sun,packs,loot,updateZone,updateVisuals(cam,now,timeLeft){updateGrass(cam);waves.offset.set(now*.000012,now*.000008);updateWeather(cam,now,timeLeft);},dispose(){scene.remove(root);const gs=new Set(),ms=new Set();root.traverse(o=>{if(o.geometry)gs.add(o.geometry);if(o.material)for(const m of [].concat(o.material))ms.add(m);});gs.forEach(g=>g.dispose());const textures=new Set();ms.forEach(m=>{if(m.map)textures.add(m.map);if(m.bumpMap)textures.add(m.bumpMap);m.dispose();});textures.forEach(t=>t.dispose());sun.shadow.dispose();}};
 }

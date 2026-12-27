@@ -1,3 +1,7 @@
+import { BattleGear } from '../ui/BattleGear.js';
+import { BattleObjects } from '../world/BattleObjects.js';
+import { TeamVoice } from '../net/TeamVoice.js';
+import { weaponFor,blankInventory } from '../../shared/expansion.js';
 import * as THREE from 'three';
 import { DT, STANCE } from '../../shared/constants.js';
 import { WEAPONS, WEAPON_ORDER } from '../../shared/weapons.js';
@@ -52,7 +56,7 @@ export class Game {
     this.me = { id: res.id, name: res.name };
     this.code = res.code;
     this.token = res.token;
-    this.mode = res.mode; this.team = res.team;
+    this.mode = res.mode; this.team = res.team;this.squad=res.squad||1;this.inventory=res.inventory||blankInventory();this.teamMarkers=new Map();
     this.viewKey=this.mode==='br'?'hx_view_br':'hx_view_arena';
     const view=localStorage.getItem(this.viewKey);this.viewMode=view==='tpp'||view==='fpp'?view:this.mode==='br'?'tpp':'fpp';
     this.shoulder=localStorage.getItem('hx_shoulder')==='left'?-1:1;
@@ -80,6 +84,7 @@ export class Game {
     this.avatar=new LocalAvatar(this.scene,this.vm,this.cosmetics,res.color);
     this.local = new LocalPlayer(this.map);
     this.input = new Input(this.canvas);
+    if(this.mode==='br'){this.gear=new BattleGear(this,this.inventory);this.objects=new BattleObjects(this.scene);this.voice=new TeamVoice(this,document.getElementById('gearVoice'));}
     this.minimap = this.map.big?new IslandMap(document.getElementById('minimap'),this.map):new Minimap(document.getElementById('minimap'),this.map);
     if(this.map.big)this.fullMap=new IslandMap(document.getElementById('islandFullCanvas'),this.map);
     if (this.input.touch) {
@@ -89,7 +94,7 @@ export class Game {
     window.addEventListener('resize', () => this._resize());
 
     this.input.onMove = (mx, my) => {
-      if (!this.alive) return;
+      if (!this.alive||this.local.state.vehicle) return;
       const k = 0.0022 * this.sens * (this.camera.fov / this.baseFov); // slower turning while zoomed
       this.yaw -= mx * k;
       this.pitch = clamp(this.pitch - my * k, -1.5, 1.5);
@@ -102,7 +107,7 @@ export class Game {
     this.input.onLockChange = (locked) => {
       if (this.touch) this.touch.show(locked);
       if (locked) { this.audio.resume(); ui.showPause(false); }
-      else if (this.running && !this.chatOpen && !this.mapOpen) ui.showPause(true, 'PAUSED');
+      else if (this.running && !this.chatOpen && !this.mapOpen&&!this.gearOpen) ui.showPause(true, 'PAUSED');
     };
 
     const sens = document.getElementById('sens'), vol = document.getElementById('vol');
@@ -128,9 +133,9 @@ export class Game {
     this.zone=res.zone;this.brAlive=res.aliveCount;this.armor=res.armor||0;this.unlocked=res.unlocked??15;
     if(!this.alive){this.deathPos.set(res.spawn.x,res.spawn.y,res.spawn.z);this.deathAt=performance.now();}
     ui.setBR(this.mode==='br');
-    if(this.mode==='br'){document.getElementById('brMapBtn').onclick=()=>this.toggleMap();document.getElementById('brCloseMap').onclick=()=>this.toggleMap(false);const mc=document.getElementById('islandFullCanvas');mc.onclick=e=>{const b=mc.getBoundingClientRect();const side=Math.min(b.width,b.height);this.marker={x:((e.clientX-b.left-(b.width-side)/2)/side*2-1)*this.map.half,z:((e.clientY-b.top-(b.height-side)/2)/side*2-1)*this.map.half};if(Math.abs(this.marker.x)>this.map.half||Math.abs(this.marker.z)>this.map.half)this.marker=null;};mc.oncontextmenu=e=>{e.preventDefault();this.marker=null;};window.addEventListener('keydown',e=>{if(e.repeat)return;if(e.code==='KeyM'&&(this.input.locked||this.mapOpen)){e.preventDefault();this.toggleMap();}else if(this.mapOpen&&e.code==='Escape'){e.preventDefault();this.toggleMap(false);}});}
+    if(this.mode==='br'){document.getElementById('brMapBtn').onclick=()=>this.toggleMap();document.getElementById('brCloseMap').onclick=()=>this.toggleMap(false);const mc=document.getElementById('islandFullCanvas');mc.onclick=e=>{const b=mc.getBoundingClientRect();const side=Math.min(b.width,b.height);this.marker={x:((e.clientX-b.left-(b.width-side)/2)/side*2-1)*this.map.half,z:((e.clientY-b.top-(b.height-side)/2)/side*2-1)*this.map.half};if(Math.abs(this.marker.x)>this.map.half||Math.abs(this.marker.z)>this.map.half)this.marker=null;else if(this.team>=0)this.net.interact({action:'marker',...this.marker});};mc.oncontextmenu=e=>{e.preventDefault();this.marker=null;};window.addEventListener('keydown',e=>{if(e.repeat)return;if(e.code==='KeyM'&&(this.input.locked||this.mapOpen)){e.preventDefault();this.toggleMap();}else if(this.mapOpen&&e.code==='Escape'){e.preventDefault();this.toggleMap(false);}});}
     this.ammoBy = { ...res.mags };
-    this.setWeaponLocal(res.weapon);
+    this.setWeaponLocal(res.weapon);this.ammo=res.ammo;
     this.matchState = res.match.s;
     if(this.mode!=='br')ui.setKillLimit(res.rules.killLimit);
     ui.setTeamScore(res.tk, this.mode === 'tdm');
@@ -256,13 +261,19 @@ export class Game {
       if (code === 'KeyB') return this.setQuick(false);
       if (code.startsWith('Digit')) {
         const i = Number(code.slice(5)) - 1;
-        if (i >= 0 && i < VOICE_LINES.length) this.net.chat({ v: i, team: this.mode === 'tdm' });
+        if (i >= 0 && i < VOICE_LINES.length) this.net.chat({ v: i, team: this.mode === 'tdm'||this.squad>1 });
         this.setQuick(false);
       }
       return;
     }
     if (!this.alive) { if (code === 'ArrowRight') this.cycleSpec(1); else if (code === 'ArrowLeft') this.cycleSpec(-1); }
-    if (code === 'KeyG') this.throwGrenade();
+    if(code==='KeyF'&&this.gear)this.gear.interact();
+    else if(code==='KeyK'&&this.gear)this.gear.toggle();
+    else if(code==='KeyH'&&this.gear)this.gear.action('use',{kind:'med'});
+    else if(code==='KeyJ'&&this.gear)this.gear.action('use',{kind:'armor'});
+    else if(code==='KeyN'&&this.voice)this.voice.toggle();
+    else if(code==='KeyO'&&this.gear){this.zoomIndex=((this.zoomIndex||0)+1)%3;}
+    else if (code === 'KeyG') this.throwGrenade();
     else if (code === 'KeyR') this.requestReload();
     else if (code === 'KeyV') this.setView(this.viewMode==='tpp'?'fpp':'tpp');
     else if (code === 'KeyX') this.swapShoulder();
@@ -285,7 +296,7 @@ export class Game {
 
   openChat(teamOnly) {
     if (!this.running || this.chatOpen) return;
-    const team = !!teamOnly && this.mode === 'tdm';
+    const team=!!teamOnly&&(this.mode==='tdm'||this.squad>1);
     this.chatOpen = true;
     this.input.mouseDown = false;
     this.input.unlock();
@@ -342,6 +353,10 @@ export class Game {
     n.on('kicked', (k) => { this.running = false; alert(`You were ${k.reason}.`); location.href = location.pathname; });
     n.on('died', (d) => this.onDied(d));
     n.on('elim',d=>ui.notice('ELIMINATED · #'+d.place+' / '+d.of,'kill'));
+    n.on('inventory',d=>{this.inventory=d.inventory||blankInventory();this.unlocked=d.unlocked;this.nades=d.g;this.armor=d.armor;this.ammoBy={...d.mags};this.setWeaponLocal(d.weapon);this.ammo=d.ammo;this.gear?.sync(d);if(d.notice)ui.notice(d.notice.toUpperCase());});
+    n.on('downed',()=>{this.downed=true;ui.notice('DOWNED · TEAMMATE CAN REVIVE YOU');});
+    n.on('revived',d=>{this.downed=false;this.hp=d.hp;ui.notice('REVIVED');});
+    n.on('teamMarker',d=>{this.teamMarkers.set(d.id,d);});
     n.on('loot',d=>{this.unlocked=d.unlocked;ui.notice('LOOTED '+WEAPONS[d.id].name.toUpperCase());});
     n.on('respawn', (r) => this.onRespawn(r));
     n.on('ammo', (a) => {
@@ -396,8 +411,9 @@ export class Game {
     this.alive = r.alive;
     this.zone=r.zone;this.brAlive=r.aliveCount;this.armor=r.armor||0;this.unlocked=r.unlocked??15;
     this.hp = r.hp;
-    this.ammoBy = { ...r.mags };
+    this.inventory=r.inventory||blankInventory();this.downed=false;this.gear?.sync(r);this.ammoBy = { ...r.mags };
     this.setWeaponLocal(r.weapon);
+    this.ammo=r.ammo;
     this.matchState = r.match.s;
     this.proneToggle = false;
     if (r.alive) this.local.spawn({...r.spawn, yaw:this.yaw});
@@ -416,16 +432,16 @@ export class Game {
   onSnap(s) {
     this.snapT = s.t; this.snapLocal = performance.now();
     this.matchState = s.m.s;
-    this.ui.setTimer(s.m.tl);
+    this.ui.setTimer(s.m.tl);this.timeLeft=s.m.tl;
     this.packMask = s.pk;
-    if(this.mode==='br'){this.zone=s.z;this.brAlive=s.al;this.world.updateZone?.(s.z);this.world.loot?.forEach((o,i)=>o.visible=!!(s.lo&(1<<i)));this.remote.pruneInterest(new Set(s.p.map(p=>p.i)));}
+    if(this.mode==='br'){this.objects?.sync(s.items,s.vehicles);this.gear?.update(s);this.zone=s.z;this.brAlive=s.al;this.world.updateZone?.(s.z);this.world.loot?.forEach((o,i)=>o.visible=!!(s.lo&(1<<i)));this.remote.pruneInterest(new Set(s.p.map(p=>p.i)));}
     this.updateGrenades(s.gr);
     this.world.packs.forEach((g, i) => { g.visible = !!((s.pk >> i) & 1); });
     if (this.mode === 'tdm') this.ui.setTeamScore(s.tk, true);
     for (const e of s.p) {
       if (e.i === this.me.id) {
-        if(this.mode==='br'){this.armor=e.armor;this.unlocked=e.unlocked;}
-        if (this.alive && e.a) { this.hp = e.hp; this.ui.setHealth(e.hp); this.local.reconcile(e); }
+        if(this.mode==='br'){this.armor=e.armor;this.unlocked=e.unlocked;this.downed=!!e.down;}
+        if (this.alive && e.a) { this.hp = e.hp; this.ui.setHealth(e.hp); this.local.reconcile(e);if(e.vehicle)this.yaw=this.local.state.yaw; }
         this.ui.setProtection(!!e.pr && !!e.a);
       } else this.remote.push(e.i, s.t, e);
     }
@@ -452,7 +468,7 @@ export class Game {
   }
 
   onDied(d) {
-    this.alive = false;
+    this.alive = false;this.gear?.toggle(false);this.downed=false;
     this.killerId = d.by;
     this.specId = d.by;
     this.deathPos.set(this.local.state.x, this.local.state.y, this.local.state.z);
@@ -476,8 +492,9 @@ export class Game {
     this.local.spawn(r);
     this.yaw = r.yaw; this.pitch = 0;
     this.alive = true; this.hp = r.hp; this.reloading = false; this.proneToggle = false;
-    this.ammoBy = { ...r.mags };
+    this.inventory=r.inventory||blankInventory();this.downed=false;this.gear?.sync(r);this.ammoBy = { ...r.mags };
     this.setWeaponLocal(r.weapon);
+    this.ammo=r.ammo;
     this.outbox = []; this.acc = 0; this.camKick = 0;
     this.ui.hideDeath(); this.ui.setHealth(r.hp);
     this.audio.respawn();
@@ -486,7 +503,7 @@ export class Game {
   // ---------- weapons ----------
   setWeaponLocal(id) {
     this.weaponId = id;
-    this.weapon = WEAPONS[id];
+    this.weapon = this.mode==='br'?weaponFor(this.inventory,id):WEAPONS[id];
     this.vm.setWeapon(id);this.avatar.setWeapon(id);
     this.reloading = false;
     this.ammo = this.ammoBy[id] ?? this.weapon.mag;
@@ -503,7 +520,7 @@ export class Game {
   }
 
   requestReload() {
-    if (!this.alive || this.matchState !== 'playing' || this.reloading || this.ammo >= this.weapon.mag) return;
+    if (!this.alive || this.downed || this.local.state.vehicle || (this.mode==='br'&&(!this.inventory.guns[this.weaponId]||!this.inventory.ammo[this.weaponId])) || this.matchState !== 'playing' || this.reloading || this.ammo >= this.weapon.mag) return;
     this.reloading = true;
     this.reloadEnd = performance.now() + this.weapon.reloadMs;
     this.audio.reload();
@@ -520,14 +537,14 @@ export class Game {
       j: c && k.has('Space') ? 1 : 0,
       s: c && (k.has('ShiftLeft') || k.has('ShiftRight')) ? 1 : 0,
       c: c && k.has('KeyC') ? 1 : 0,
-      z: this.proneToggle ? 1 : 0,
+      z: this.proneToggle||this.downed ? 1 : 0,
     };
-    this.outbox.push(this.local.tick(flags, this.yaw, this.pitch));
+    this.outbox.push(this.local.tick(flags, this.yaw, this.pitch));if(this.local.state.vehicle)this.yaw=this.local.state.yaw;
   }
 
   handleFire(now) {
     if (!this.alive && this.input.mouseDown && now > this.specCycleAt) { this.specCycleAt = now + 400; this.cycleSpec(1); }
-    if (!this.alive || this.local.state.drop || this.matchState !== 'playing' || !this.input.locked) return;
+    if (!this.alive || this.downed || this.local.state.vehicle || this.local.state.swim || this.local.state.climb || (this.mode==='br'&&!this.inventory.guns[this.weaponId]) || this.local.state.drop || this.matchState !== 'playing' || !this.input.locked) return;
     if (this.reloading && now > this.reloadEnd + 800) this.reloading = false;
     if (!this.input.mouseDown || this.reloading || now < this.nextShotAt) return;
     if (this.ammo <= 0) { this.nextShotAt = now + 300; this.audio.empty(); this.requestReload(); return; }
@@ -578,12 +595,12 @@ export class Game {
       const eye={x:s.x+this.eyeOff.x,y:s.y+this.eyeOff.y,z:s.z+this.eyeOff.z};
       cam.position.set(eye.x,eye.y,eye.z);
       cam.rotation.set(this.pitch+this.camKick,this.yaw,0);
-      if(st.drop){
+      if(st.drop||st.vehicle){
         const pivot={x:s.x,y:s.y+2.1,z:s.z};
         const offset={x:Math.sin(this.yaw)*10,y:4,z:Math.cos(this.yaw)*10};
         const arm=cameraClearance(this.map,pivot,offset),max=Math.hypot(offset.x,offset.y,offset.z),ratio=arm/max;
         cam.position.set(pivot.x+offset.x*ratio,pivot.y+offset.y*ratio,pivot.z+offset.z*ratio);
-        cam.lookAt(pivot.x,pivot.y,pivot.z);label='DEPLOYMENT';
+        cam.lookAt(pivot.x,pivot.y,pivot.z);label=st.vehicle?'DRIVING · WASD / F EXIT':'DEPLOYMENT';
       }else if(this.viewMode==='tpp'&&!this.ads&&this.vm.inspectT<=0){
         const pose=thirdPersonPose(this.map,eye,this.yaw,this.pitch+this.camKick,this.shoulder,this.boom,dt);
         this.boom=pose.boom;
@@ -598,7 +615,7 @@ export class Game {
         this.boom=Infinity;
         if(this.viewMode==='tpp')label=this.ads?'FPP · AIMING':'FPP · INSPECTING';
       }
-      this.avatar.update(st,s,this.yaw,this.aim?.pitch??this.pitch,dt,now,{visible:this.thirdActive||!!st.drop,drop:!!st.drop,sprint:this.sprinting,reloading:this.reloading,reloadT:this.reloading?1-(this.reloadEnd-now)/this.weapon.reloadMs:0,weapon:this.weaponId,aimYaw:this.aim?.yaw??this.yaw});
+      this.avatar.update(st,s,this.yaw,this.aim?.pitch??this.pitch,dt,now,{visible:(this.thirdActive||!!st.drop)&&!st.vehicle,drop:!!st.drop,armed:!st.climb&&!st.swim&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId]),sprint:this.sprinting,reloading:this.reloading,reloadT:this.reloading?1-(this.reloadEnd-now)/this.weapon.reloadMs:0,weapon:this.weaponId,aimYaw:this.aim?.yaw??this.yaw});
     } else {
       this.avatar.model.visible=false;this.boom=Infinity;label='SPECTATING';
       const alive = this.remote.list().filter((r) => r.alive);
@@ -621,14 +638,14 @@ export class Game {
     this.coverLabel.classList.toggle('hidden',!this.aim?.blocked);
     document.getElementById('crosshair').classList.toggle('cover',!!this.aim?.blocked);
     this.camKick += (0 - this.camKick) * Math.min(1, dt * 10);
-    const fov = this.ads ? this.weapon.adsFov : (this.thirdActive?Math.min(this.baseFov,70):this.baseFov) + (this.sprinting ? 6 : 0);
+    const fov = this.ads ? (this.inventory?.optics[this.weaponId]?[this.weapon.adsFov,Math.max(18,this.weapon.adsFov*.75),Math.max(12,this.weapon.adsFov*.5)][this.zoomIndex||0]:this.weapon.adsFov) : (this.thirdActive?Math.min(this.baseFov,70):this.baseFov) + (this.sprinting ? 6 : 0);
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * (this.ads ? 16 : 8)); cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld(true);
     this.world.sky.position.copy(cam.position);
     this.world.sun.position.set(cam.position.x - 30, (this.map.big?cam.position.y+75:50), cam.position.z + 20);
     this.world.sun.target.position.set(cam.position.x, this.map.big?cam.position.y-4:0, cam.position.z);
     this.world.sun.target.updateMatrixWorld();
-    this.world.updateVisuals?.(cam.position,now);
+    this.world.updateVisuals?.(cam.position,now,this.matchState==='playing'?this.timeLeft:960000);
   }
 
   frame = (nowMs) => {
@@ -646,9 +663,9 @@ export class Game {
     const speed = Math.hypot(st.vx, st.vz);
     const k = this.input.keys;
     this.sprinting = this.alive && this.input.locked && st.stance === 0 && (k.has('ShiftLeft') || k.has('ShiftRight')) && k.has('KeyW') && speed > 6;
-    this.ads = this.alive && !st.drop && this.input.locked && this.matchState === 'playing' && this.input.rightDown && !this.reloading && !this.sprinting;
+    this.ads = this.alive && !st.vehicle&&!st.swim&&!st.climb&&!this.downed&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId])&&!st.drop && this.input.locked && this.matchState === 'playing' && this.input.rightDown && !this.reloading && !this.sprinting;
 
-    this.remote.update(this.serverNow() - INTERP_DELAY_MS, dt, nowMs);
+    this.remote.update(this.serverNow() - INTERP_DELAY_MS, dt, nowMs,this.camera.position);
     this.effects.update(dt);
     this._camera(dt, nowMs, this.acc / DT);
     this.handleFire(nowMs);
@@ -671,10 +688,10 @@ export class Game {
 
     // HUD
     const ui = this.ui;
-    document.getElementById('crosshair').classList.toggle('drop',!!st.drop);
+    document.getElementById('crosshair').classList.toggle('drop',!!st.drop||!!st.vehicle||!!st.swim||!!st.climb||this.downed||(this.mode==='br'&&!this.inventory.guns[this.weaponId]));
     const scoped = this.ads && this.weaponId === 'sn' && this.camera.fov < 30;
     ui.setScope(scoped);
-    ui.setAmmo(this.ammo, this.weapon.mag, this.reloading);
+    ui.setAmmo(this.ammo, this.mode==='br'&&!this.inventory.guns[this.weaponId]?0:this.weapon.mag, this.reloading);this.gear?.hud();
     ui.setWeapons(WEAPON_ORDER.map((wid) => ({
       id: wid, tag: WEAPONS[wid].tag, locked:this.mode==='br'&&!(this.unlocked&(1<<WEAPON_ORDER.indexOf(wid))),
       ammo: wid === this.weaponId ? this.ammo : (this.ammoBy[wid] ?? WEAPONS[wid].mag),
@@ -687,7 +704,7 @@ export class Game {
 
     if (this.frameN++ % 3 === 0) {
       const remotes = this.remote.list().map((r) => ({ ...r, spotted: (this.spotted.get(r.id) || 0) > nowMs }));
-      const ms={ x: this.alive?st.x:this.camera.position.x, z: this.alive?st.z:this.camera.position.z, yaw: this.alive ? this.yaw : this.camera.rotation.y, remotes, packs: this.packMask, mode: this.mode, team: this.team, uav: this.uavUntil > nowMs,zone:this.zone,marker:this.marker };
+      const ms={ x: this.alive?st.x:this.camera.position.x, z: this.alive?st.z:this.camera.position.z, yaw: this.alive ? this.yaw : this.camera.rotation.y, remotes, packs: this.packMask, mode: this.mode, team: this.team, uav: this.uavUntil > nowMs,zone:this.zone,marker:this.marker,teamMarkers:[...this.teamMarkers.values()],drops:this.gear?.rows.filter(o=>o.kind==='drop') };
       this.minimap.draw(ms);
       if(this.mode==='br'){
         if(this.mapOpen)this.fullMap.draw(ms,true);
@@ -700,6 +717,6 @@ export class Game {
     const r = this.renderer;
     r.clear();
     r.render(this.scene, this.camera);
-    if (this.alive && !scoped && !st.drop && !this.thirdActive) { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
+    if (this.alive && !scoped && !st.drop && !st.vehicle&&!st.swim&&!st.climb&&!this.downed&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId])&& !this.thirdActive) { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
   };
 }

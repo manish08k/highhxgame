@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GUN_SKINS, OUTFITS, HEADWEAR, CHUTES, BACKPACKS, normalizeCosmetics } from '../../shared/cosmetics.js';
+import { GUN_SKINS, OUTFITS, OPERATORS, COMPLEXIONS, HEADWEAR, CHUTES, BACKPACKS, normalizeCosmetics } from '../../shared/cosmetics.js';
 import { WEAPON_ORDER, WEAPONS } from '../../shared/weapons.js';
 import { buildModel, disposeAvatar } from '../entities/RemotePlayers.js';
 import { ViewModel } from '../weapons/ViewModel.js';
@@ -7,7 +7,7 @@ import { PLAYER_COLORS } from '../config.js';
 
 const $=id=>document.getElementById(id);
 const hex=n=>'#'+n.toString(16).padStart(6,'0');
-const tabs=[['outfit','Outfits'],['guns','Weapon skins'],['h','Headwear'],['backpack','Backpacks'],['chute','Parachutes']];
+const tabs=[['body','Character'],['tone','Complexion'],['outfit','Outfits'],['guns','Weapon skins'],['h','Headwear'],['backpack','Backpacks'],['chute','Parachutes']];
 export class Locker {
   constructor(skin, onChange){
     this.skin=normalizeCosmetics(skin);this.onChange=onChange;this.tab='outfit';this.weapon='ar';this.angle=.6;this.opened=false;
@@ -53,7 +53,7 @@ export class Locker {
     document.querySelectorAll('.locker-tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===this.tab));
     $('lockerWeaponWrap').classList.toggle('hidden',this.tab!=='guns');
     $('lockerWeapon').value=this.weapon;
-    const data={outfit:OUTFITS,guns:GUN_SKINS,h:HEADWEAR.map((name,i)=>({id:i,name,color:[0x6f776d,0x8e9fba,0xa48377,0x827b93,0x83b5c1,0xb8a580][i]})),backpack:BACKPACKS,chute:CHUTES}[this.tab];
+    const data={body:OPERATORS,tone:COMPLEXIONS,outfit:OUTFITS,guns:GUN_SKINS,h:HEADWEAR.map((name,i)=>({id:i,name,color:[0x6f776d,0x8e9fba,0xa48377,0x827b93,0x83b5c1,0xb8a580][i]})),backpack:BACKPACKS,chute:CHUTES}[this.tab];
     const selected=this.tab==='guns'?this.skin.guns[this.weapon]:this.skin[this.tab];
     $('lockerItems').replaceChildren();
     for(const item of data){

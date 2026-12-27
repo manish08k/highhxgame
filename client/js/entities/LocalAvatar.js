@@ -33,7 +33,7 @@ export class LocalAvatar {
   reset(){this.phase=this.crouch=this.prone=this.lean=this.reload=this.flashUntil=0;this.model.userData.flash.visible=false;}
   flash(now){this.flashUntil=now+75;this.model.userData.flash.visible=true;}
   muzzleWorld(out){this.model.updateMatrixWorld(true);return this.model.userData.muzzle.getWorldPosition(out);}
-  update(state,pos,yaw,pitch,dt,now,{visible,drop=false,sprint=false,reloading=false,reloadT=0,weapon,aimYaw=yaw}){
+  update(state,pos,yaw,pitch,dt,now,{visible,drop=false,sprint=false,reloading=false,reloadT=0,weapon,aimYaw=yaw,armed=true}){
     this.setWeapon(weapon);const m=this.model,a=m.userData;
     m.visible=visible;
     if(!visible){a.flash.visible=false;return;}
@@ -45,7 +45,7 @@ export class LocalAvatar {
     this.phase+=dt*speed*(sprint?2.9:2.3);
     m.position.set(pos.x,pos.y+.24*this.prone,pos.z);m.rotation.set(-Math.PI/2*this.prone,yaw,0);
     const relative=Math.atan2(Math.sin(aimYaw-yaw),Math.cos(aimYaw-yaw));
-    poseOperator(m,{phase:this.phase,speed,crouch:this.crouch,prone:this.prone,slide:state.slide,drop,onGround:state.onGround,sprint,lean:this.lean,reload:this.reload,aimPitch:pitch,aimYaw:relative,time:now/1000});
-    a.chute.visible=drop;this.mount.visible=!drop;a.flash.visible=!drop&&now<this.flashUntil;
+    poseOperator(m,{phase:this.phase,speed,crouch:this.crouch,prone:this.prone,slide:state.slide,drop,onGround:state.onGround,sprint,lean:this.lean,reload:this.reload,aimPitch:pitch,aimYaw:relative,time:now/1000,relaxed:!armed});
+    a.chute.visible=drop;this.mount.visible=!drop&&armed;a.flash.visible=!drop&&now<this.flashUntil;
   }
 }

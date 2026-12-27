@@ -112,7 +112,8 @@ export class RemotePlayers {
     model.add(tag.spr);
     model.visible = false;
     this.scene.add(model);
-    this.map.set(info.id, { info, model, tag, buf: [], dead: false, deadAt: 0, phase: 0, flashUntil: 0, crouchK: 0, proneK: 0, slideK: 0, view: null, specHidden: false });
+    const detail=[],meshes=[];model.traverse(o=>{if(o.isMesh){meshes.push(o);if(o.userData.lodDetail)detail.push(o);}});
+    this.map.set(info.id, { info, model, tag, detail, meshes, far:false, buf: [], dead: false, deadAt: 0, phase: 0, flashUntil: 0, crouchK: 0, proneK: 0, slideK: 0, view: null, specHidden: false });
   }
   remove(id) {
     const e = this.map.get(id);
@@ -126,7 +127,7 @@ export class RemotePlayers {
   push(id, t, s) {
     const e = this.map.get(id);
     if (!e) return;
-    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, c: s.c, sl: s.sl, drop:s.drop });
+    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, c: s.c, sl: s.sl, drop:s.drop, armed:s.armed, vehicle:s.vehicle, down:s.down, swim:s.swim });
     if (e.buf.length > 40) e.buf.shift();
   }
   pruneInterest(ids){for(const [id,e] of this.map)if(!ids.has(id)){e.buf.length=0;e.view=null;e.model.visible=false;}}
@@ -161,7 +162,7 @@ export class RemotePlayers {
     e.model.userData.muzzle.getWorldPosition(out);
     return true;
   }
-  update(rt, dt, now) {
+  update(rt, dt, now, camera) {
     for (const e of this.map.values()) {
       const b = e.buf;
       if (!b.length) continue;
@@ -178,6 +179,7 @@ export class RemotePlayers {
 
       e.view = { x, y, z, yaw, pitch, c: a.c | 0 };
       const m = e.model;
+      const far=!!camera&&Math.hypot(x-camera.x,z-camera.z)>75;if(e.far!==far){e.far=far;for(const o of e.detail)o.visible=!far;for(const o of e.meshes)o.castShadow=!far;}
       m.position.set(x, y, z);
       m.rotation.y = yaw;
       m.userData.chute.visible=!!a.drop&&!!a.a;
@@ -188,8 +190,8 @@ export class RemotePlayers {
       e.proneK+=((a.c===2?1:0)-e.proneK)*kk;
       e.slideK+=((a.sl>0?1:0)-e.slideK)*kk;
       const ck=e.crouchK,pk=e.proneK;
-      poseOperator(m,{phase:e.phase,speed,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,sprint,lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000});
-      m.userData.gun.visible=!a.drop;
+      poseOperator(m,{phase:e.phase,speed,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,sprint,lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000,relaxed:a.armed===false});
+      m.userData.gun.visible=!a.drop&&a.armed!==false;
       e.tag.spr.position.set(0, 2.15 - 0.45 * ck + (1.4 - 2.15) * pk, 1.5 * pk);
       setAvatarWeapon(m,WEAPON_ORDER[a.w]||'ar');
       const look = WEAPON_LOOK[a.w] || WEAPON_LOOK[0];
@@ -206,7 +208,7 @@ export class RemotePlayers {
         m.rotation.x = -(Math.PI / 2) * e.proneK;
         m.position.y += 0.24 * e.proneK;
         e.tag.spr.visible = !this.hideTags;
-        m.visible = !a.pr || Math.floor(now / 90) % 2 === 0;
+        m.visible = !a.vehicle&&(!a.pr || Math.floor(now / 90) % 2 === 0);
         if (e.tag.hp !== a.hp) drawTag(e.tag, e.info.name, a.hp, e.info.t);
       }
       if (e.specHidden) m.visible = false;
