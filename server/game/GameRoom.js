@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { TICK_RATE, DT, SNAPSHOT_RATE, MATCH, PLAYER, MAX_NAME, PACK, REGEN } from '../../client/shared/constants.js';
 import { stepPlayer, createState, eyeOf } from '../../client/shared/movement.js';
 import { WEAPONS, WEAPON_ORDER } from '../../client/shared/weapons.js';
-import { MAPS, MAP_IDS, rayWorld } from '../../client/shared/maps.js';
+import { MAPS, MAP_IDS, STD_MAP_IDS, rayWorld } from '../../client/shared/maps.js';
 import { VOICE_LINES } from '../../client/shared/chat.js';
 import { Player } from './Player.js';
 import { SpawnManager } from './SpawnManager.js';
 import { hitscan } from './hitscan.js';
 import { Bot } from './Bot.js';
+import { Zone } from './Zone.js';
+const WARMUP_MS = 40000;
 import { clamp, num, r2, r3 } from '../util.js';
 
 const BOT_NAMES = ['Viper', 'Reaper', 'Ghost', 'Falcon', 'Rook', 'Nova', 'Blaze', 'Echo', 'Raven', 'Titan'];
@@ -18,16 +20,18 @@ const clampInt = (v, a, b, d) => { const n = Math.floor(Number(v)); return Numbe
 
 // Validates room options coming from the client.
 export function normalizeRules(o = {}) {
-  const mode = o.mode === 'tdm' ? 'tdm' : 'ffa';
+  const mode = o.mode === 'tdm' ? 'tdm' : o.mode === 'br' ? 'br' : 'ffa';
   let map = o.map;
-  if (map === 'random') map = MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)];
-  if (!MAPS[map]) map = 'yard';
-  const maxPlayers = clampInt(o.maxPlayers, 2, MATCH.maxPlayers, MATCH.maxPlayers);
+  if (map === 'random') map = STD_MAP_IDS[Math.floor(Math.random() * STD_MAP_IDS.length)];
+  if (!MAPS[map] || MAPS[map].big) map = 'yard';
+  if (mode === 'br') map = 'island';
+  const cap = mode === 'br' ? 50 : MATCH.maxPlayers;
+  const maxPlayers = clampInt(o.maxPlayers, 2, cap, cap);
   return {
     mode, map, maxPlayers,
     killLimit: clampInt(o.killLimit, 5, 100, mode === 'tdm' ? MATCH.teamKillLimit : MATCH.killLimit),
-    timeLimitMs: clampInt(o.timeMin, 2, 30, MATCH.timeLimitMs / 60000) * 60000,
-    bots: clampInt(o.bots, 0, Math.min(8, maxPlayers - 1), 0),
+    timeLimitMs: mode === 'br' ? 31 * 60000 : clampInt(o.timeMin, 2, 30, MATCH.timeLimitMs / 60000) * 60000,
+    bots: clampInt(o.bots, 0, Math.min(mode === 'br' ? 49 : 8, maxPlayers - 1), 0),
   };
 }
 
@@ -45,7 +49,9 @@ export class GameRoom {
     this.teamKills = [0, 0];
     this.players = new Map();
     this.spawns = new SpawnManager();
-    this.state = 'playing';
+    this.zone = rules.mode === 'br' ? new Zone(this.map.half) : null;
+    this.state = rules.mode === 'br' ? 'warmup' : 'playing';
+    this.startAt = Date.now() + WARMUP_MS;
     this.matchEndsAt = Date.now() + rules.timeLimitMs;
     this.restartAt = 0;
     this.lastSnapAt = 0;
@@ -61,7 +67,7 @@ export class GameRoom {
     for (let i = 0; i < rules.bots; i++) this.addBot();
   }
 
-  rec(p, field) { if (this.accounts && p.userLower) this.accounts.bump(p.userLower, field); }
+  rec(p, field, n = 1) { if (this.accounts && p.userLower) this.accounts.bump(p.userLower, field, n); }
 
   // ---- loop ----
   start() {
@@ -83,8 +89,11 @@ export class GameRoom {
   }
 
   tick(now) {
-    if (this.state === 'playing' && now >= this.matchEndsAt) this.endMatch(now);
+    if (this.state === 'warmup') { if (this.hasHumans() && now >= this.startAt) this.beginBR(now); }
+    else if (this.state === 'playing' && now >= this.matchEndsAt) this.endMatch(now);
     else if (this.state === 'over' && now >= this.restartAt) this.startMatch(now);
+    if (this.zone && this.state === 'playing') this.zone.update(now);
+    const live = this.state === 'playing' || this.state === 'warmup';
 
     for (const pk of this.packs) if (!pk.active && now >= pk.at) pk.active = true;
     const humans = this.hasHumans();
@@ -98,7 +107,7 @@ export class GameRoom {
         this.sendAmmo(p, now);
       }
       if (p.alive) {
-        if (this.state === 'playing') {
+        if (live) {
           p.bank = Math.min(5, p.bank + 1);
           let n = 0;
           while (p.queue.length && p.bank >= 1 && n < 3) {
@@ -108,7 +117,13 @@ export class GameRoom {
             p.bank -= 1;
             n++;
           }
-          if (p.hp < PLAYER.maxHealth && now - p.lastDamageAt > REGEN.delayMs) {
+          const z = this.zone;
+          const outside = z && this.state === 'playing' && z.active && !z.contains(p.state.x, p.state.z);
+          if (outside) {
+            p.hp = Math.max(0, p.hp - z.dps() * DT);
+            p.lastDamageAt = now;
+            if (p.hp <= 0) { this.kill(p, p, false, now, 'ZONE'); continue; }
+          } else if (p.hp < PLAYER.maxHealth && now - p.lastDamageAt > REGEN.delayMs) {
             p.hp = Math.min(PLAYER.maxHealth, p.hp + REGEN.perSec * DT);
           }
           if (p.hp < PLAYER.maxHealth) this.tryPickup(p, now);
@@ -127,6 +142,19 @@ export class GameRoom {
       this.lastSnapAt = now;
       if (this.players.size) this.snapshot(now);
     }
+  }
+
+  aliveCount() { let n = 0; for (const p of this.players.values()) if (p.alive && !p.spectator) n++; return n; }
+  timeLeft(now = Date.now()) { return Math.max(0, (this.state === 'warmup' ? this.startAt : this.matchEndsAt) - now); }
+
+  beginBR(now) {
+    this.state = 'playing';
+    this.matchEndsAt = now + this.rules.timeLimitMs;
+    this.zone.reset();
+    this.zone.start(now);
+    for (const p of this.players.values()) if (p.alive) p.protectedUntil = now + 4000;
+    this.io.to(this.channel).emit('match', { s: 'playing', tl: this.rules.timeLimitMs, map: this.map.id });
+    this.broadcastLobby();
   }
 
   tryPickup(p, now) {
@@ -172,12 +200,14 @@ export class GameRoom {
   }
 
   resetMatchState(now) {
-    this.state = 'playing';
+    this.state = this.mode === 'br' ? 'warmup' : 'playing';
+    this.startAt = now + WARMUP_MS;
+    if (this.zone) this.zone.reset();
     this.matchEndsAt = now + this.rules.timeLimitMs;
     this.packs.forEach((pk) => { pk.active = true; });
     this.teamKills = [0, 0];
     this.grenades.length = 0;
-    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; this.respawn(p, now, true); }
+    for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.spectator = false; p.eliminated = false; p.place = 0; this.respawn(p, now, true); }
   }
 
   addPlayer(socketId, name, prefTeam, skin) {
@@ -193,7 +223,11 @@ export class GameRoom {
     p.team = team;
     p.skin = sk;
     this.players.set(p.id, p);
-    this.respawn(p, now, true);
+    if (this.mode === 'br' && this.state === 'playing') {
+      p.alive = false; p.spectator = true; p.eliminated = true; p.respawnAt = 0; // joined too late: watch the match
+      p.state = createState(this.zone.cx, 0, this.zone.cz, 0, 0);
+    } else this.respawn(p, now, true);
+    if (this.mode === 'br' && this.state === 'warmup' && this.players.size >= this.rules.maxPlayers) this.startAt = Math.min(this.startAt, now + 5000);
     this.ensureHost();
     return p;
   }
@@ -302,7 +336,7 @@ export class GameRoom {
     const eye = eyeOf(st);
     const o = [eye.x, eye.y, eye.z];
     const T = clamp(num(data.t, now - 100), now - 350, now);
-    const boost = now < p.boostUntil ? 1.3 : 1;
+    const boost = (now < p.boostUntil ? 1.3 : 1) * (p.bot && this.mode === 'br' ? 0.4 : 1); // BR bots hit softer so rounds last
 
     const ends = [];
     const kinds = [];
@@ -448,10 +482,17 @@ export class GameRoom {
     this.io.to(this.channel).emit('kill', {
       k: att.id, kn: att.name, kt: att.team, v: vic.id, vn: vic.name, vt: vic.team, w: tag || att.weapon.tag, hs: head ? 1 : 0,
     });
-    this.toPlayer(vic, 'died', { by: att.id, bn: att.name, ms: MATCH.respawnMs });
+    if (this.mode === 'br') {
+      vic.respawnAt = 0; vic.eliminated = true; vic.diedAt = now;
+      vic.place = this.aliveCount() + 1;
+      this.toPlayer(vic, 'elim', { place: vic.place, of: this.players.size });
+    }
+    this.toPlayer(vic, 'died', { by: att.id, bn: att.name, ms: this.mode === 'br' ? 0 : MATCH.respawnMs });
     if (att !== vic) this.checkStreak(att, now);
     this.broadcastScores();
-    if (this.mode === 'tdm') { if (att.team >= 0 && this.teamKills[att.team] >= this.rules.killLimit) this.endMatch(now); }
+    if (this.mode === 'br') {
+      if (this.aliveCount() <= 1) this.endMatch(now, [...this.players.values()].find((q) => q.alive && !q.spectator) || att);
+    } else if (this.mode === 'tdm') { if (att.team >= 0 && this.teamKills[att.team] >= this.rules.killLimit) this.endMatch(now); }
     else if (att.kills >= this.rules.killLimit) this.endMatch(now, att);
   }
 
@@ -523,21 +564,22 @@ export class GameRoom {
 
   // ---- map vote ----
   handleVote(p, mapId) {
-    if (this.state !== 'over' || !MAPS[mapId]) return;
+    if (this.state !== 'over' || this.mode === 'br' || !STD_MAP_IDS.includes(mapId)) return;
     this.votes.set(p.id, mapId);
     this.io.to(this.channel).emit('votes', this.voteTally());
   }
   voteTally() {
-    const t = Object.fromEntries(MAP_IDS.map((m) => [m, 0]));
+    const t = Object.fromEntries(STD_MAP_IDS.map((m) => [m, 0]));
     for (const v of this.votes.values()) t[v]++;
     return t;
   }
 
   // ---- match ----
   sorted() {
+    const br = this.mode === 'br';
     return [...this.players.values()]
-      .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
-      .map((p) => ({ id: p.id, n: p.name, t: p.team, k: p.kills, d: p.deaths }));
+      .sort((a, b) => (br ? (a.place || 0) - (b.place || 0) : 0) || b.kills - a.kills || a.deaths - b.deaths)
+      .map((p) => ({ id: p.id, n: p.name, t: p.team, k: p.kills, d: p.deaths, pl: p.alive && !p.spectator ? 1 : p.place || 0 }));
   }
 
   endMatch(now, winner) {
@@ -556,15 +598,25 @@ export class GameRoom {
         : board[0] ? { id: board[0].id, n: board[0].n, k: board[0].k } : null;
     }
     for (const p of this.players.values()) {
+      if (p.spectator) continue;
       this.rec(p, 'matches');
       const won = this.mode === 'tdm' ? w.team >= 0 && p.team === w.team : w && w.id === p.id;
       if (won) this.rec(p, 'wins');
+      if (this.mode === 'br') {
+        const total = this.players.size, place = won ? 1 : p.place || total;
+        this.rec(p, 'rp', won ? 30 : Math.round(Math.max(0, total - place) / Math.max(1, total) * 15));
+      }
     }
-    this.io.to(this.channel).emit('match', { s: 'over', w, board, tk: this.teamKills, mode: this.mode, maps: MAP_IDS, map: this.map.id, restartIn: MATCH.restartMs });
+    this.io.to(this.channel).emit('match', { s: 'over', w, board, tk: this.teamKills, mode: this.mode, maps: this.mode === 'br' ? [] : STD_MAP_IDS, map: this.map.id, restartIn: MATCH.restartMs });
     this.broadcastLobby();
   }
 
   startMatch(now) {
+    if (this.mode === 'br') {
+      this.resetMatchState(now);
+      this.io.to(this.channel).emit('match', { s: 'warmup', tl: WARMUP_MS, map: this.map.id });
+      this.broadcastScores(); this.broadcastLobby(); return;
+    }
     // apply the map vote (ties broken randomly); no votes = same map
     const tally = this.voteTally();
     const top = Math.max(...Object.values(tally));
@@ -595,8 +647,9 @@ export class GameRoom {
       count: this.players.size,
       max: this.rules.maxPlayers,
       state: this.state,
-      tl: Math.max(0, this.matchEndsAt - Date.now()),
+      tl: this.timeLeft(),
       mode: this.mode,
+      alive: this.aliveCount(),
       map: this.map.id,
       mapName: this.map.name,
       killLimit: this.rules.killLimit,
@@ -608,12 +661,10 @@ export class GameRoom {
   }
   broadcastLobby() { this.io.to(this.channel).emit('lobby', this.lobbyInfo()); }
 
-  snapshot(now) {
-    const arr = [];
-    for (const p of this.players.values()) {
-      const s = p.state;
-      arr.push({
-        i: p.id,
+  row(p, now) {
+    const s = p.state;
+    return {
+      i: p.id,
         x: r3(s.x), y: r3(s.y), z: r3(s.z),
         vx: r2(s.vx), vy: r2(s.vy), vz: r2(s.vz),
         yaw: r3(s.yaw), pitch: r3(s.pitch),
@@ -621,17 +672,44 @@ export class GameRoom {
         sq: p.seq, pr: now < p.protectedUntil ? 1 : 0,
         w: WEAPON_ORDER.indexOf(p.weapon.id),
         c: s.stance, sl: r2(s.slide), sd: r2(s.slideCd), sx: r2(s.sx), sz: r2(s.sz), tm: p.team,
-      });
-    }
+    };
+  }
+
+  snapshot(now) {
+    if (this.mode === 'br') return this.snapshotBR(now);
+    const arr = [];
+    for (const p of this.players.values()) arr.push(this.row(p, now));
     let pk = 0;
     this.packs.forEach((x, i) => { if (x.active) pk |= 1 << i; });
     this.io.to(this.channel).volatile.emit('snap', {
       t: now,
-      m: { s: this.state, tl: Math.max(0, this.matchEndsAt - now) },
+      m: { s: this.state, tl: this.timeLeft(now) },
       pk,
       tk: this.teamKills,
       gr: this.grenades.map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z)]),
       p: arr,
     });
+  }
+
+  // Battle royale (up to 50 players): per-client interest management - everyone only receives players
+  // within 110 m (dead players / spectators receive everyone), which keeps bandwidth and CPU sane.
+  snapshotBR(now) {
+    const rows = [];
+    for (const p of this.players.values()) {
+      if (p.spectator) continue;
+      if (!p.alive && !(p.diedAt && now - p.diedAt < 3000)) continue; // keep dead rows 3s so clients play the death animation
+      rows.push({ p, row: this.row(p, now) });
+    }
+    let pk = 0;
+    this.packs.forEach((x, i) => { if (x.active) pk |= 1 << i; });
+    const base = { t: now, m: { s: this.state, tl: this.timeLeft(now) }, pk, tk: this.teamKills, z: this.zone.pack(now), al: this.aliveCount() };
+    for (const h of this.players.values()) {
+      if (h.bot || h.away || !h.socketId) continue;
+      const hx = h.state.x, hz = h.state.z, all = !h.alive;
+      const near = [];
+      for (const { p, row } of rows) if (all || p === h || Math.hypot(p.state.x - hx, p.state.z - hz) < 110) near.push(row);
+      const gr = this.grenades.filter((g) => Math.hypot(g.x - hx, g.z - hz) < 110).map((g) => [g.id, r2(g.x), r2(g.y), r2(g.z)]);
+      this.io.to(h.socketId).volatile.emit('snap', { ...base, gr, p: near });
+    }
   }
 }

@@ -71,7 +71,7 @@ function joinAck(room, p) {
     tk: room.teamKills,
     alive: p.alive,
     map: room.map.id,
-    rules: { mode: room.mode, maxPlayers: room.rules.maxPlayers, killLimit: room.rules.killLimit, timeMin: Math.round(room.rules.timeLimitMs / 60000), bots: room.rules.bots },
+    rules: { mode: room.mode, map: room.map.id, maxPlayers: room.rules.maxPlayers, killLimit: room.rules.killLimit, timeMin: Math.round(room.rules.timeLimitMs / 60000), bots: room.rules.bots },
     g: p.grenades,
     host: p.isHost,
     spawn: { x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
@@ -82,7 +82,9 @@ function joinAck(room, p) {
     protectMs: Math.max(0, p.protectedUntil - now),
     players: [...room.players.values()].filter((o) => o !== p).map((o) => o.pub()),
     scores: room.scoreboard(),
-    match: { s: room.state, tl: Math.max(0, room.matchEndsAt - now) },
+    match: { s: room.state, tl: room.timeLeft(now) },
+    spectator: !!p.spectator,
+    zone: room.zone ? room.zone.pack(now) : null,
   };
 }
 

@@ -115,7 +115,16 @@ const warehouse = createMap('warehouse', 'Warehouse 7', 40, ({ mk, building, pro
   map.packs = [[0, -9.5], [0, 9.5], [-17, 9], [0, -24], [0, 24], [30, 0], [-30, 0]];
 });
 
-export const MAPS = { yard, warehouse };
+const island = createMap('island', 'Island', 110, ({ mk, boundary }, map) => {
+  boundary();
+  for (let x = -80; x <= 80; x += 40) for (let z = -80; z <= 80; z += 40) {
+    mk(x, z, 8, 4, 3); map.spawns.push([x + 10, z + 10], [x - 10, z - 10]);
+    if (map.packs.length < 25) map.packs.push([x + 8, z - 8]);
+  }
+});
+island.big = true;
+export const STD_MAP_IDS = ['yard', 'warehouse'];
+export const MAPS = { yard, warehouse, island };
 export const MAP_IDS = Object.keys(MAPS);
 export const DEFAULT_MAP = yard;
 export const getMap = (id) => MAPS[id] || DEFAULT_MAP;

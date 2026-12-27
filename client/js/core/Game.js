@@ -324,10 +324,10 @@ export class Game {
         ui.showGameOver(m, id, (mapId) => this.net.vote(mapId));
         this.audio.matchEnd();
       } else {
-        this.matchState = 'playing';
+        this.matchState = m.s;
         this.setMap(m.map);
         ui.hideGameOver();
-        ui.notice('MATCH START');
+        ui.notice(m.s === 'warmup' ? 'WARMUP' : 'MATCH START');
         this.audio.matchStart();
       }
     });
@@ -369,7 +369,7 @@ export class Game {
 
   onSnap(s) {
     this.snapT = s.t; this.snapLocal = performance.now();
-    if (s.m.s !== this.matchState && s.m.s === 'playing') this.matchState = 'playing';
+    this.matchState = s.m.s;
     this.ui.setTimer(s.m.tl);
     this.packMask = s.pk;
     this.updateGrenades(s.gr);

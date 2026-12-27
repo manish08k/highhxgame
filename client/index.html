@@ -41,13 +41,13 @@
     <details id="opts">
       <summary>ROOM OPTIONS (map · players · rules · bots)</summary>
       <label>MAP <select id="optMap"><option value="yard">THE YARD</option><option value="warehouse">WAREHOUSE 7</option><option value="random">RANDOM</option></select></label>
-      <label>MAX PLAYERS <select id="optPlayers"><option value="16">16 (8v8)</option><option value="12">12 (6v6)</option><option value="10">10 (5v5)</option><option value="8">8 (4v4)</option><option value="6">6 (3v3)</option><option value="4">4 (2v2)</option><option value="2">2 (1v1)</option></select></label>
+      <label>MAX PLAYERS <select id="optPlayers"><option value="50">50 (BR)</option><option value="16" selected>16 (8v8)</option><option value="12">12 (6v6)</option><option value="10">10 (5v5)</option><option value="8">8 (4v4)</option><option value="6">6 (3v3)</option><option value="4">4 (2v2)</option><option value="2">2 (1v1)</option></select></label>
       <label>KILL LIMIT (team kills in team mode) <select id="optKills"><option value="">AUTO (20 / 30)</option><option>10</option><option>20</option><option>30</option><option>50</option><option>75</option></select></label>
       <label>TIME LIMIT <select id="optTime"><option>3</option><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
       <label>BOTS (fill empty slots) <select id="optBots"><option value="0">NONE</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label>
     </details>
     <select id="modeSelect">
-      <option value="ffa">MODE: FREE-FOR-ALL</option>
+      <option value="br">MODE: BATTLE ROYALE</option><option value="ffa" selected>MODE: FREE-FOR-ALL</option>
       <option value="tdm">MODE: TEAM DEATHMATCH (RED vs BLUE)</option>
     </select>
     <button id="createBtn" class="btn primary" disabled>CREATE ROOM</button>

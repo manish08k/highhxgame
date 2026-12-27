@@ -18,13 +18,18 @@ export class Bot {
     this.nextBurst = 0; this.burstEnd = 0;
     this.avoidUntil = 0; this.avoidDir = 1; this.jumpUntil = 0;
     this.lastPos = { x: p.state.x, z: p.state.z, t: 0 };
-    this.err = 0.05; // aim error (radians)
+    const br = room.mode === 'br';
+    this.err = br ? 0.2 : 0.05; // aim error (radians): battle-royale bots are sloppier so matches last
+    this.sight = br ? 26 : 50;   // how far they notice enemies
+    this.aggr = br ? Math.random() < 0.4 : true; // most battle-royale bots only fight back when hurt
+    this.zoneCheck = 0;
   }
 
   pickTarget(now) {
     const { room, p } = this;
     const st = p.state;
-    let best = null, bd = 50;
+    if (!this.aggr && now - p.lastDamageAt > 5000) return null;
+    let best = null, bd = this.sight;
     for (const q of room.players.values()) {
       if (q === p || !q.alive || q.away || now < q.protectedUntil) continue;
       if (p.team >= 0 && q.team === p.team) continue;
@@ -38,7 +43,13 @@ export class Bot {
     const { room, p } = this;
     const map = room.map;
     let cand = null;
-    if (p.hp < 60) {
+    const z = room.zone;
+    if (z && z.active && !z.contains(p.state.x, p.state.z)) cand = [z.cx, z.cz]; // run for the circle
+    else if (z && z.active) {
+      const inside = [...map.spawns, ...map.packs].filter(([x, zz]) => Math.hypot(x - z.cx, zz - z.cz) < z.r * 0.85);
+      cand = inside.length ? inside[Math.floor(Math.random() * inside.length)] : [z.cx, z.cz];
+    }
+    if (!cand && p.hp < 60) {
       let bd = Infinity;
       map.packs.forEach(([x, z], i) => {
         if (!room.packs[i] || !room.packs[i].active) return;
@@ -72,7 +83,7 @@ export class Bot {
       wantPitch = Math.atan2(t.state.y + (this.headAim ? 1.55 : 1.1) - eye.y, Math.max(dist, 0.1));
       if (now > this.strafeUntil) { this.strafe = Math.random() < 0.5 ? -1 : 1; this.strafeUntil = now + rnd(700, 1600); }
       if (this.strafe > 0) r = 1; else l = 1;
-      const range = p.weapon.pellets > 1 ? 22 : 45;
+      const range = Math.min(this.sight, p.weapon.pellets > 1 ? 22 : 45);
       if (dist > range * 0.55) f = 1; else if (dist < 6) b = 1;
       if (Math.abs(angDiff(wantYaw, this.yaw)) < 0.09 && dist <= range) {
         if (now >= this.burstEnd) { this.nextBurst = now + rnd(250, 700); this.burstEnd = this.nextBurst + rnd(400, 900); }
@@ -81,6 +92,8 @@ export class Bot {
         }
       }
     } else {
+      const zz = room.zone;
+      if (zz && zz.active && !zz.contains(st.x, st.z) && now > this.zoneCheck) { this.zoneCheck = now + 1500; this.pickWaypoint(now); }
       if (!this.wp || now > this.wpUntil || Math.hypot(this.wp[0] - st.x, this.wp[1] - st.z) < 3) this.pickWaypoint(now);
       const dx = this.wp[0] - st.x, dz = this.wp[1] - st.z;
       wantYaw = Math.atan2(-dx, -dz);
