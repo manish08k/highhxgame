@@ -19,9 +19,9 @@ export class Bot {
     this.avoidUntil = 0; this.avoidDir = 1; this.jumpUntil = 0;
     this.lastPos = { x: p.state.x, z: p.state.z, t: 0 };
     const br = room.mode === 'br';
-    this.err = br ? 0.2 : 0.05; // aim error (radians): battle-royale bots are sloppier so matches last
-    this.sight = br ? 26 : 50;   // how far they notice enemies
-    this.aggr = br ? Math.random() < 0.4 : true; // most battle-royale bots only fight back when hurt
+    this.err = br ? 0.12 : 0.05; // aim error (radians): battle-royale bots are sloppier so matches last
+    this.sight = br ? 75 : 50;   // how far they notice enemies
+    this.aggr = true; // most battle-royale bots only fight back when hurt
     this.zoneCheck = 0;
   }
 
@@ -44,7 +44,7 @@ export class Bot {
     const map = room.map;
     let cand = null;
     const z = room.zone;
-    if (z && z.active && !z.contains(p.state.x, p.state.z)) cand = [z.cx, z.cz]; // run for the circle
+    if (z && z.active && Math.hypot(p.state.x-z.nx,p.state.z-z.nz)>z.nr*.8) cand = [z.nx, z.nz]; // run for the circle
     else if (z && z.active) {
       const inside = [...map.spawns, ...map.packs].filter(([x, zz]) => Math.hypot(x - z.cx, zz - z.cz) < z.r * 0.85);
       cand = inside.length ? inside[Math.floor(Math.random() * inside.length)] : [z.cx, z.cz];
@@ -59,7 +59,7 @@ export class Bot {
     }
     if (!cand) { const all = [...map.spawns, ...map.packs]; cand = all[Math.floor(Math.random() * all.length)]; }
     this.wp = cand;
-    this.wpUntil = now + 9000;
+    this.wpUntil = now + (map.big?25000:9000);
   }
 
   think(now) {
@@ -76,7 +76,7 @@ export class Bot {
     let wantYaw = this.yaw, wantPitch = 0;
     const t = this.target;
 
-    if (t) {
+    if (t && !st.drop && !(room.zone?.active&&!room.zone.contains(st.x,st.z))) {
       const dx = t.state.x - st.x, dz = t.state.z - st.z, dist = Math.hypot(dx, dz);
       wantYaw = Math.atan2(-dx, -dz);
       const eye = eyeOf(st);
@@ -103,7 +103,7 @@ export class Bot {
 
     // obstacle avoidance + unstuck
     if (f) {
-      const ahead = rayWorld(room.map, st.x, 0.9, st.z, -Math.sin(this.yaw), 0, -Math.cos(this.yaw), 1.4);
+      const ahead = rayWorld(room.map, st.x, st.y+0.9, st.z, -Math.sin(this.yaw), 0, -Math.cos(this.yaw), 1.4);
       if (ahead < 1.2 && now > this.avoidUntil) { this.avoidUntil = now + 600; this.avoidDir = Math.random() < 0.5 ? -1 : 1; if (!t) this.pickWaypoint(now); }
     }
     if (now < this.avoidUntil && !t) wantYaw += this.avoidDir * 1.3;

@@ -98,6 +98,18 @@ function enterLobby(r) {
   ui.screen('lobby');
 }
 
+function syncMode() {
+  const br=$('modeSelect').value==='br';
+  $('optMap').value=br?'island':'yard';
+  $('optMap').disabled=br;$('optKills').disabled=br;$('optTime').disabled=br;
+  $('optPlayers').value=br?'50':'16';$('optBots').value=br?'49':'0';
+  $('optMap').querySelector('[value=island]').disabled=!br;
+  for(const o of $('optPlayers').options)if(Number(o.value)>16)o.disabled=!br;
+  for(const o of $('optBots').options)if(Number(o.value)>8)o.disabled=!br;
+}
+$('modeSelect').addEventListener('change',syncMode);
+syncMode();
+
 function roomOptions() {
   const o = { mode: $('modeSelect').value, map: $('optMap').value, maxPlayers: $('optPlayers').value, timeMin: $('optTime').value, bots: $('optBots').value };
   if ($('optKills').value) o.killLimit = $('optKills').value; // blank = default for the mode
@@ -171,6 +183,7 @@ $('joinBtn').onclick = async () => {
   $('joinBtn').disabled = true;
   try {
     const res = await net.join(name, team, token, skin);
+    if(res.mode==='br'&&res.mapRevision!==2){net.leaveRoom();throw Error('Island update mismatch: deploy the updated backend before playing.');}
     ui.screen(null);
     new Game({ net, ui, audio }).start(res);
   } catch (err) {

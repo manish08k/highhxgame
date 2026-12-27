@@ -1,5 +1,5 @@
 import { PLAYER, DT, STANCE, SLIDE, PRONE_EYE_FWD } from './constants.js';
-import { DEFAULT_MAP } from './maps.js';
+import { DEFAULT_MAP, groundAt, nearbyBoxes } from './maps.js';
 
 // Deterministic movement step shared by the client (prediction) and the server (authority).
 // Stances: 0 stand, 1 crouch, 2 prone. Sprint + crouch starts a slide.
@@ -17,7 +17,7 @@ function overlaps(s, b, h) {
          s.z + R > b.minZ + EPS && s.z - R < b.maxZ - EPS;
 }
 function blocked(s, h, map) {
-  for (const b of map.colliders) if (overlaps(s, b, h)) return true;
+  for (const b of nearbyBoxes(map,s.x,s.z,R+0.15)) if (overlaps(s, b, h)) return true;
   return false;
 }
 
@@ -42,6 +42,17 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
   const len = Math.hypot(wx, wz);
   if (len > 0) { wx /= len; wz /= len; }
 
+  // A server-issued deployment state; same steering and descent in prediction and authority.
+  if (s.drop) {
+    const prevY=s.y;
+    s.vx=wx*17;s.vz=wz*17;s.vy=-9;
+    const lim=map.half-R;
+    s.x=Math.max(-lim,Math.min(lim,s.x+s.vx*dt));s.z=Math.max(-lim,Math.min(lim,s.z+s.vz*dt));s.y+=s.vy*dt;
+    let floor=Math.max(0,groundAt(map,s.x,s.z));
+    for(const b of nearbyBoxes(map,s.x,s.z,R))if(s.x+R>b.minX&&s.x-R<b.maxX&&s.z+R>b.minZ&&s.z-R<b.maxZ&&prevY>=b.maxY)floor=Math.max(floor,b.maxY);
+    if(s.y<=floor){s.y=floor;s.drop=false;s.onGround=true;s.vy=0;}else s.onGround=false;
+    return s;
+  }
   // --- stance / slide ---
   const want = inp.z ? 2 : inp.c ? 1 : 0;
   const hv = Math.hypot(s.vx, s.vz);
@@ -72,18 +83,21 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
   if (inp.j && s.onGround && s.stance === 0) { s.vy = PLAYER.jump; s.onGround = false; }
   s.vy -= PLAYER.gravity * dt;
 
+  if(map.big&&groundAt(map,s.x,s.z)<0){s.vx*=.48;s.vz*=.48;}
+  const oldFloor=Math.max(0,groundAt(map,s.x,s.z)), wasGround=s.onGround;
   s.x += s.vx * dt;
-  for (const b of map.colliders) {
+  for (const b of nearbyBoxes(map,s.x,s.z,R+0.15)) {
     if (overlaps(s, b, h)) s.x = (s.vx > 0 || (s.vx === 0 && s.x < (b.minX + b.maxX) / 2)) ? b.minX - R : b.maxX + R;
   }
   s.z += s.vz * dt;
-  for (const b of map.colliders) {
+  for (const b of nearbyBoxes(map,s.x,s.z,R+0.15)) {
     if (overlaps(s, b, h)) s.z = (s.vz > 0 || (s.vz === 0 && s.z < (b.minZ + b.maxZ) / 2)) ? b.minZ - R : b.maxZ + R;
   }
   s.y += s.vy * dt;
   s.onGround = false;
-  if (s.y <= 0) { s.y = 0; if (s.vy < 0) s.vy = 0; s.onGround = true; }
-  for (const b of map.colliders) {
+  const ground=Math.max(0,groundAt(map,s.x,s.z));
+  if (s.y <= ground || (wasGround && s.vy<=0 && Math.abs(s.y-oldFloor)<.8 && Math.abs(ground-oldFloor)<.8)) { s.y = ground; if (s.vy < 0) s.vy = 0; s.onGround = true; }
+  for (const b of nearbyBoxes(map,s.x,s.z,R+0.15)) {
     if (overlaps(s, b, h)) {
       if (s.vy <= 0) { s.y = b.maxY; s.vy = 0; s.onGround = true; }
       else { s.y = b.minY - h; s.vy = 0; }

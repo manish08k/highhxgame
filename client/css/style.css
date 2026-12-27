@@ -187,3 +187,22 @@ body.scoped #crosshair{display:none}
 #chatLog .msg.sys{border-color:#888;color:#c9d1d9;font-style:italic}
 body.touch-on #nades{bottom:260px}
 #touch .nade{right:226px;bottom:224px;width:50px;height:50px}
+
+/* Original coastal-BR HUD; retains standard arena HUD in other modes. */
+body.br-mode #minimap{border-radius:12px;border:1px solid #d3e5dc88;background:#244957;box-shadow:0 5px 25px #0a161a88}
+#brStatus{position:absolute;left:50%;top:14px;transform:translateX(-50%);text-align:center;text-shadow:0 2px 4px #101c20;pointer-events:none;z-index:3;min-width:230px}
+#brCompass{font:700 18px Rajdhani,sans-serif;letter-spacing:.2em;color:#e5f0ed}
+#brLocation{font:700 13px Rajdhani,sans-serif;letter-spacing:.16em;color:#eef0cf;margin:4px}
+#brZone{background:#132c37ce;color:#b8e7f5;padding:6px 14px;border:1px solid #6cafd399;border-radius:4px;font-size:14px}
+#brArmor{margin-top:6px;color:#a7dcff;font-weight:700}
+#brDrop{color:#ffe3a0;margin-top:8px;font-weight:700}
+#brWarning{position:absolute;top:26%;left:50%;transform:translateX(-50%);padding:8px 15px;background:#7d330ac9;border:1px solid #f5a351;color:#ffe2a6;text-align:center;font-weight:700;letter-spacing:.04em}
+#brMapBtn{position:absolute;top:282px;left:22px;color:white;background:#163540d9;border:1px solid #b4d8da99;border-radius:5px;padding:5px 11px;pointer-events:auto;z-index:5;cursor:pointer}
+#brFullMap{position:fixed;inset:0;display:grid;place-items:center;background:#081317e8;z-index:100;pointer-events:auto}
+.brMapPanel{width:min(84vh,92vw);display:flex;flex-direction:column;gap:8px}.brMapPanel header{display:flex;align-items:center;justify-content:space-between;color:#f6ebd8}.brMapPanel small{display:block;color:#a7c6c6;font-size:12px}.brMapPanel strong{letter-spacing:.14em}.brMapPanel button{padding:8px 12px;border:1px solid #9bbebc;background:#1a3b46;color:white;cursor:pointer}.brMapPanel canvas{width:100%;height:auto;max-height:79vh;object-fit:contain;border:1px solid #a9c7bd;box-shadow:0 10px 35px #0008}
+body.br-mode #timerWrap{top:174px}body.br-mode #limitInfo{color:#a9d9df}body.br-mode .slot.locked{opacity:.38}
+@media(max-width:700px){#brStatus{top:4px;min-width:150px;font-size:11px}#brCompass{font-size:12px}#brLocation{font-size:10px}#brZone{font-size:10px;padding:2px 5px}#brArmor,#brDrop{font-size:10px}#brMapBtn{top:224px;left:9px;font-size:10px}body.br-mode #timerWrap{top:122px}}
+
+body.br-mode #crosshair.drop{display:none}
+
+#brWaypoint{font-size:12px;font-weight:700;color:#ffcf88;margin-top:4px}

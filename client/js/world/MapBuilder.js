@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildIslandWorld } from './IslandWorld.js';
 import { buildProp, buildHealthPack } from './Props.js';
 
 function canvasTex(size, draw) {
@@ -94,6 +95,7 @@ function scaleUV(geo, w, h, d, tile) {
 }
 
 export function buildWorld(scene, map) {
+  if(map.big)return buildIslandWorld(scene,map);
   const root = new THREE.Group();
   scene.add(root);
   const tex = makeTextures();

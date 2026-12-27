@@ -7,7 +7,7 @@ const WEAPON_LOOK = [ { z: 1, y: 1, x: 1 }, { z: 0.65, y: 0.95, x: 0.9 }, { z: 1
 
 const SUITS = [0x2f3629, 0x3a3226, 0x28323d, 0x353535, 0x3d2c2c, 0x27382f, 0x2f2d3d, 0x3b3b2a];
 
-function buildModel(color, look = { c: 0, h: 0 }) {
+export function buildModel(color, look = { c: 0, h: 0 }) {
   const m = new THREE.Group();
   m.rotation.order = 'YXZ';
   const mt = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
@@ -93,7 +93,10 @@ function buildModel(color, look = { c: 0, h: 0 }) {
   flash.scale.setScalar(0.6);
   flash.visible = false;
   muzzle.add(flash);
-  m.userData = { legs, aim, upper, gun, muzzle, flash };
+  const chute=new THREE.Group();const canopy=new THREE.Mesh(new THREE.SphereGeometry(2.4,12,6,0,Math.PI*2,0,Math.PI/2),mt(0xdca74c));canopy.scale.set(1,.55,.72);canopy.position.y=4.5;chute.add(canopy);
+  const lines=[];for(const x of [-1.9,1.9])for(const z of [-1.1,1.1])lines.push(x,4.5,z,0,1.5,0);
+  const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(lines,3));chute.add(new THREE.LineSegments(cg,new THREE.LineBasicMaterial({color:0xd7d8ca})));chute.visible=false;m.add(chute);
+  m.userData = { legs, aim, upper, gun, muzzle, flash,chute };
   return m;
 }
 
@@ -148,9 +151,10 @@ export class RemotePlayers {
   push(id, t, s) {
     const e = this.map.get(id);
     if (!e) return;
-    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, c: s.c, sl: s.sl });
+    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, c: s.c, sl: s.sl, drop:s.drop });
     if (e.buf.length > 40) e.buf.shift();
   }
+  pruneInterest(ids){for(const [id,e] of this.map)if(!ids.has(id)){e.buf.length=0;e.view=null;e.model.visible=false;}}
   flash(id, now) {
     const e = this.map.get(id);
     if (e) { e.model.userData.flash.visible = true; e.flashUntil = now + 60; }
@@ -193,6 +197,7 @@ export class RemotePlayers {
       const m = e.model;
       m.position.set(x, y, z);
       m.rotation.y = yaw;
+      m.userData.chute.visible=!!a.drop&&!!a.a;
       m.userData.aim.rotation.x = pitch + (Math.PI / 2) * e.proneK;
       const speed = Math.hypot(a.vx, a.vz);
       e.phase += speed * dt * 2.4;
@@ -221,7 +226,7 @@ export class RemotePlayers {
         e.dead = false;
         m.rotation.x = -(Math.PI / 2) * e.proneK;
         m.position.y += 0.24 * e.proneK;
-        e.tag.spr.visible = true;
+        e.tag.spr.visible = !this.hideTags;
         m.visible = !a.pr || Math.floor(now / 90) % 2 === 0;
         if (e.tag.hp !== a.hp) drawTag(e.tag, e.info.name, a.hp, e.info.t);
       }

@@ -22,7 +22,7 @@
   <div class="menu-bg"></div>
   <div class="card">
     <div class="logo">HIGHHX<span>GAME</span></div>
-    <div class="tag">TACTICAL ARENA // FREE-FOR-ALL</div>
+    <div class="tag">TACTICAL ARENA // MULTIPLAYER</div>
     <label for="username">CALLSIGN</label>
     <input id="username" maxlength="16" placeholder="Enter username" autocomplete="off" spellcheck="false">
     <div id="acct">
@@ -40,11 +40,11 @@
     </div>
     <details id="opts">
       <summary>ROOM OPTIONS (map · players · rules · bots)</summary>
-      <label>MAP <select id="optMap"><option value="yard">THE YARD</option><option value="warehouse">WAREHOUSE 7</option><option value="random">RANDOM</option></select></label>
-      <label>MAX PLAYERS <select id="optPlayers"><option value="50">50 (BR)</option><option value="16" selected>16 (8v8)</option><option value="12">12 (6v6)</option><option value="10">10 (5v5)</option><option value="8">8 (4v4)</option><option value="6">6 (3v3)</option><option value="4">4 (2v2)</option><option value="2">2 (1v1)</option></select></label>
+      <label>MAP <select id="optMap"><option value="yard">THE YARD</option><option value="warehouse">WAREHOUSE 7</option><option value="random">RANDOM</option><option value="island">OPERATION ISLAND (BR)</option></select></label>
+      <label>MAX PLAYERS <select id="optPlayers"><option value="50">50 (BR)</option><option value="40">40 (BR)</option><option value="30">30 (BR)</option><option value="16" selected>16 (8v8)</option><option value="12">12 (6v6)</option><option value="10">10 (5v5)</option><option value="8">8 (4v4)</option><option value="6">6 (3v3)</option><option value="4">4 (2v2)</option><option value="2">2 (1v1)</option></select></label>
       <label>KILL LIMIT (team kills in team mode) <select id="optKills"><option value="">AUTO (20 / 30)</option><option>10</option><option>20</option><option>30</option><option>50</option><option>75</option></select></label>
       <label>TIME LIMIT <select id="optTime"><option>3</option><option>5</option><option selected>10</option><option>15</option><option>20</option></select></label>
-      <label>BOTS (fill empty slots) <select id="optBots"><option value="0">NONE</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></label>
+      <label>BOTS (fill empty slots) <select id="optBots"><option value="0">NONE</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>15</option><option>29</option><option>39</option><option>49</option></select></label>
     </details>
     <select id="modeSelect">
       <option value="br">MODE: BATTLE ROYALE</option><option value="ffa" selected>MODE: FREE-FOR-ALL</option>
@@ -59,7 +59,7 @@
     <button id="menuFs" class="btn ghost">FULLSCREEN</button>
     <div class="online"><span class="dot"></span><b id="onlineCount">0</b> players online</div>
     <div id="connStatus" class="bad">CONNECTING TO SERVER…</div>
-    <div class="help">WASD move · SHIFT sprint · SPACE jump · LMB fire · R reload · TAB scoreboard · ESC pause</div>
+    <div class="help">WASD move · SHIFT sprint · SPACE jump · LMB fire · R reload · M island map · ESC pause</div>
   </div>
 </section>
 
@@ -71,7 +71,7 @@
     <div class="roomcode"><small>ROOM CODE — SHARE WITH FRIENDS</small><b id="roomCode">-----</b><button id="copyBtn" class="btn ghost">COPY INVITE LINK</button></div>
     <div class="lobby-info">
       <div><small>MODE</small><b id="lobbyMode">FREE-FOR-ALL</b></div>
-      <div><small>KILL LIMIT</small><b id="lobbyKillLimit">20</b></div>
+      <div><small id="lobbyObjective">KILL LIMIT</small><b id="lobbyKillLimit">20</b></div>
       <div><small>PLAYERS</small><b><span id="lobbyCount">0</span>/<span id="lobbyMax">16</span></b></div>
       <div><small>MATCH</small><b id="lobbyState">—</b></div>
     </div>
@@ -103,6 +103,10 @@
 <div id="hud" class="hidden">
   <div id="scope"><i></i><i></i></div>
   <canvas id="minimap" width="340" height="340"></canvas>
+  <div id="brStatus" class="hidden"><div id="brCompass">N · 000°</div><div id="brLocation">OPERATION ISLAND</div><div id="brZone">WAITING FOR DEPLOYMENT</div><div id="brArmor">ARMOR 0</div><div id="brDrop"></div><div id="brWaypoint"></div></div>
+  <div id="brWarning" class="hidden">OUTSIDE SAFE ZONE — MOVE TO THE CIRCLE</div>
+  <button id="brMapBtn" class="hidden">MAP [M]</button>
+  <section id="brFullMap" class="hidden"><div class="brMapPanel"><header><div><strong>OPERATION ISLAND</strong><small>2 × 2 km · Blue: current zone · White: next zone · Click to mark</small></div><button id="brCloseMap">CLOSE [M]</button></header><canvas id="islandFullCanvas" width="720" height="720"></canvas></div></section>
   <div id="chatLog"></div>
   <div id="chatBox" class="hidden"><span id="chatLabel">ALL</span><input id="chatInput" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Type a message — Enter to send, Esc to cancel"></div>
   <div id="quick" class="hidden"></div>
@@ -110,7 +114,7 @@
   <div id="hitmarker"></div>
   <div id="dmgOverlay"></div>
   <div id="dmgDir"></div>
-  <div class="stats"><div><small>KILLS</small><b id="kCount">0</b></div><div><small>DEATHS</small><b id="dCount">0</b></div></div>
+  <div class="stats"><div><small>KILLS</small><b id="kCount">0</b></div><div><small id="secondaryStat">DEATHS</small><b id="dCount">0</b></div></div>
   <div id="timerWrap"><div id="teamScore" class="hidden"><i class="r">RED <b id="tsR">0</b></i><i class="b"><b id="tsB">0</b> BLUE</i></div><b id="timer">10:00</b><small id="limitInfo">FIRST TO 20</small></div>
   <div id="killfeed"></div>
   <div id="notice"></div>
@@ -130,7 +134,7 @@
 </section>
 
 <section id="death" class="overlay hidden">
-  <div class="death-box"><small>ELIMINATED BY</small><b id="deathBy">—</b><span>RESPAWNING IN <i id="deathCount">3</i></span></div>
+  <div class="death-box"><small>ELIMINATED BY</small><b id="deathBy">—</b><span id="deathRespawn">RESPAWNING IN <i id="deathCount">3</i></span></div>
 </section>
 
 <section id="pause" class="overlay hidden">
@@ -148,7 +152,7 @@
 
 <section id="gameover" class="overlay hidden">
   <div class="card wide">
-    <div class="logo small">MATCH OVER</div>
+    <div class="logo small" id="goTitle">MATCH OVER</div>
     <div class="winner"><small>WINNER</small><b id="goWinner">—</b></div>
     <table><thead><tr><th>#</th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th></tr></thead><tbody id="goBody"></tbody></table>
     <div id="voteRow"></div>

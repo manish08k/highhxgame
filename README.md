@@ -71,3 +71,32 @@ Free tiers sleep when idle — first load may take ~30–60 s ("CONNECTING TO SE
 
 ## Tuning
 `client/shared/constants.js` (speed, jump, kill limit, match time, respawn, max players) · `client/shared/weapons.js` (damage, RPM, mag, spread) · `client/shared/map.js` (layout, spawns).
+
+## Operation Island — Battle Royale
+
+Select **Battle Royale** from the mode menu. The default room is 50 slots with up to
+49 server-side bots; friends joining during warmup replace bots if needed. Bot
+count and player cap are configurable. The new island is a 2 × 2 km terrain extent,
+not a 2 km-wide concrete arena. It is generated from the same deterministic map
+data on client and server (10 named regions, 68 enterable structures, terrain,
+roads, vegetation, coast, water and collision geometry).
+
+- **WASD**: steer during automatic parachute deployment; walk after landing.
+- **M**: open/close the full island map; click to set a personal waypoint and
+  right-click to clear it. Blue is the current safe zone, white the next one.
+- Start with the SMG; other weapons unlock by walking over their loot caches.
+  Green supplies restore health and provide armor. Caches are single-use per match.
+- Watch the alive counter and zone warnings; players outside the zone lose HP.
+  Eliminated players spectate until the next round (no respawns mid-match).
+- Original FFA and TDM modes retain the arena maps and their normal respawns.
+
+Deploy the updated Node backend **and** static client together. The client checks
+the BR map revision and refuses to render against the older backend. No additional
+runtime npm dependencies or paid assets/services are needed. The visuals are
+original procedural, low-poly 3D rather than photorealistic commercial assets.
+Aircraft flight, driveable vehicles, full inventory/ammo economy, squads and full
+third-person ground combat are outside this upgrade.
+
+Automated checks: `npm test` includes `test/battle-royale.js` for terrain, shared
+physics, loot, zone lifecycle, elimination, 50 participants, and actual Socket.IO
+multiplayer. The 50-player simulated room test is not a hosted 50-human load test.

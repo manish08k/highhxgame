@@ -1,4 +1,5 @@
 import { rayAABB } from './ray.js';
+import { ISLAND_HALF, buildIsland } from './island.js';
 
 // All maps are made of axis-aligned boxes so ONE data set drives rendering (client), movement
 // collision (client + server) and bullet blocking (server). Each room owns a map instance.
@@ -115,14 +116,28 @@ const warehouse = createMap('warehouse', 'Warehouse 7', 40, ({ mk, building, pro
   map.packs = [[0, -9.5], [0, 9.5], [-17, 9], [0, -24], [0, 24], [30, 0], [-30, 0]];
 });
 
-const island = createMap('island', 'Island', 110, ({ mk, boundary }, map) => {
-  boundary();
-  for (let x = -80; x <= 80; x += 40) for (let z = -80; z <= 80; z += 40) {
-    mk(x, z, 8, 4, 3); map.spawns.push([x + 10, z + 10], [x - 10, z - 10]);
-    if (map.packs.length < 25) map.packs.push([x + 8, z - 8]);
+const island = buildIsland({ id: 'island', name: 'Operation Island', half: ISLAND_HALF, colliders: [], props: [], spawns: [], packs: [] });
+const CELL=32;
+function indexMap(map) {
+  map.grid=new Map();
+  for(const b of map.colliders) for(let x=Math.floor(b.minX/CELL);x<=Math.floor(b.maxX/CELL);x++) for(let z=Math.floor(b.minZ/CELL);z<=Math.floor(b.maxZ/CELL);z++) {
+    const k=x+':'+z;if(!map.grid.has(k))map.grid.set(k,[]);map.grid.get(k).push(b);
   }
-});
-island.big = true;
+}
+indexMap(island);
+export const groundAt=(map,x,z)=>map.heightAt?map.heightAt(x,z):0;
+export function nearbyBoxes(map,x,z,r=1) {
+  if(!map.grid)return map.colliders;
+  const minX=Math.floor((x-r)/CELL),maxX=Math.floor((x+r)/CELL),minZ=Math.floor((z-r)/CELL),maxZ=Math.floor((z+r)/CELL);
+  if(minX===maxX&&minZ===maxZ)return map.grid.get(minX+':'+minZ)||[];
+  const out=new Set();for(let i=minX;i<=maxX;i++)for(let j=minZ;j<=maxZ;j++)for(const b of map.grid.get(i+':'+j)||[])out.add(b);return out;
+}
+function rayBoxes(map,x,z,dx,dz,t) {
+  if(!map.grid)return map.colliders;
+  const out=new Set();const steps=Math.max(1,Math.ceil(t*Math.hypot(dx,dz)/16));
+  for(let i=0;i<=steps;i++)for(const b of nearbyBoxes(map,x+dx*t*i/steps,z+dz*t*i/steps,12))out.add(b);
+  return out;
+}
 export const STD_MAP_IDS = ['yard', 'warehouse'];
 export const MAPS = { yard, warehouse, island };
 export const MAP_IDS = Object.keys(MAPS);
@@ -133,11 +148,19 @@ export const spawnYaw = (x, z) => Math.atan2(x, z); // face the arena centre
 // Nearest world hit (boxes + floor) along a ray, capped at maxT.
 export function rayWorld(map, ox, oy, oz, dx, dy, dz, maxT) {
   let best = maxT;
-  for (const b of map.colliders) {
+  for (const b of rayBoxes(map, ox, oz, dx, dz, maxT)) {
     const t = rayAABB(ox, oy, oz, dx, dy, dz, b);
     if (t < best) best = t;
   }
-  if (dy < 0) {
+  if (map.heightAt) {
+    const sample=t=>oy+dy*t-groundAt(map,ox+dx*t,oz+dz*t);
+    const dt=2; let last=0;
+    if(sample(0)<-0.01)return 0;
+    for(let t=Math.min(dt,best);t<=best;t=Math.min(t+dt,best)) {
+      if(sample(t)<=0){let lo=last,hi=t;for(let j=0;j<10;j++){const m=(lo+hi)/2;if(sample(m)>0)lo=m;else hi=m;}return hi;}
+      if(t===best)break;last=t;
+    }
+  } else if (dy < 0) {
     const t = -oy / dy;
     if (t >= 0 && t < best) best = t;
   }
@@ -145,7 +168,7 @@ export function rayWorld(map, ox, oy, oz, dx, dy, dz, maxT) {
 }
 
 export function hasLineOfSight(map, ax, ay, az, bx, by, bz) {
-  const dx = bx - ax, dy = by - ay, dz = bz - az;
+  const dx = bx - ax, dy = by - ay - 0.4, dz = bz - az;
   const len = Math.hypot(dx, dy, dz);
   if (len < 1e-6) return true;
   return rayWorld(map, ax, ay + 1.5, az, dx / len, dy / len, dz / len, len) >= len - 1e-3;

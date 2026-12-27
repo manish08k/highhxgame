@@ -36,16 +36,17 @@ export class UI {
     if (on) { this._text('tsR', String(tk[0])); this._text('tsB', String(tk[1])); }
   }
   setLobby(info) {
-    this._text('lobbyMode', info.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE-FOR-ALL');
+    this._text('lobbyMode', info.mode === 'br' ? 'BATTLE ROYALE' : info.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE-FOR-ALL');
     $('teamPick').classList.toggle('hidden', info.mode !== 'tdm');
     if (info.mapName) {
       const size = info.mode === 'tdm' ? ` (${info.max / 2}v${info.max / 2})` : '';
-      this._text('lobbyRules', `${info.mapName.toUpperCase()} · ${info.max} PLAYERS${size} · FIRST TO ${info.killLimit} · ${info.timeMin} MIN${info.bots ? ` · ${info.bots} BOTS` : ''}`);
+      this._text('lobbyRules', `${info.mapName.toUpperCase()} · ${info.max} PLAYERS${size} · ${info.mode==='br'?'LAST SURVIVOR':'FIRST TO '+info.killLimit} · ${info.timeMin} MIN${info.bots ? ` · ${info.bots} BOTS` : ''}`);
     }
     this._text('lobbyCount', String(info.count));
     this._text('lobbyMax', String(info.max));
-    this._text('lobbyKillLimit', String(info.killLimit));
-    this._text('lobbyState', info.state === 'playing' ? `LIVE · ${fmtTime(info.tl)} LEFT` : 'INTERMISSION');
+    this._text('lobbyObjective',info.mode==='br'?'OBJECTIVE':'KILL LIMIT');
+    this._text('lobbyKillLimit', info.mode==='br'?'SURVIVE':String(info.killLimit));
+    this._text('lobbyState', info.state === 'playing' ? `LIVE · ${fmtTime(info.tl)} LEFT` : info.state==='warmup'?'DEPLOYMENT':'INTERMISSION');
     const key = JSON.stringify(info.names);
     if (this.cache.roster === key) return;
     this.cache.roster = key;
@@ -87,6 +88,8 @@ export class UI {
     $('timerWrap').classList.toggle('low', ms < 30000);
   }
   setKillLimit(n) { this._text('limitInfo', `FIRST TO ${n}`); }
+  setBR(on) {document.body.classList.toggle('br-mode',on);$('brStatus').classList.toggle('hidden',!on);$('brMapBtn').classList.toggle('hidden',!on);this._text('secondaryStat',on?'ALIVE':'DEATHS');if(on)this._text('limitInfo','LAST SURVIVOR');}
+  updateBR({alive,zone,phase,armor,drop,location,heading,outside}){if(alive!==undefined)this._text('dCount',String(alive));if(zone)this._text('brZone',phase==='warmup'?'PREPARING DEPLOYMENT':zone[6]===1?'ZONE CLOSES IN '+fmtTime(zone[7]):zone[6]===2?'ZONE SHRINKING · '+fmtTime(zone[7]):'FINAL CIRCLE');this._text('brArmor','ARMOR '+Math.ceil(armor||0));this._text('brDrop',drop?'PARACHUTING · WASD TO STEER':'');if(location)this._text('brLocation',location.toUpperCase());if(heading!==undefined)this._text('brCompass', ['N','NE','E','SE','S','SW','W','NW'][Math.round(heading/45)%8]+' · '+String(heading).padStart(3,'0')+'°');$('brWarning').classList.toggle('hidden',!outside);}
   setCrosshair(gap) {
     if (this.cache.gap === gap) return;
     this.cache.gap = gap;
@@ -97,7 +100,7 @@ export class UI {
   setScores(list, meId) {
     const me = list.find((p) => p.id === meId);
     this._text('kCount', String(me ? me.k : 0));
-    this._text('dCount', String(me ? me.d : 0));
+    if(!document.body.classList.contains('br-mode'))this._text('dCount', String(me ? me.d : 0));
     this._board($('sbBody'), list, meId);
   }
   _board(tbody, list, meId) {
@@ -166,6 +169,7 @@ export class UI {
   // ---- overlays ----
   showDeath(by, ms) {
     $('deathBy').textContent = by;
+    $('deathRespawn').classList.toggle('hidden',ms===0);
     $('death').classList.remove('hidden');
     const end = performance.now() + ms;
     clearInterval(this.deathTimer);
@@ -183,7 +187,7 @@ export class UI {
   setSpec(name, on) {
     const el = $('specLabel');
     el.classList.toggle('hidden', !on);
-    if (on) el.textContent = `KILL CAM · ${name} · ◀ ▶ or click to switch`;
+    if (on) el.textContent = `${document.body.classList.contains('br-mode')?'SPECTATING':'KILL CAM'} · ${name} · ◀ ▶ or click to switch`;
   }
   setVotes(tally) {
     document.querySelectorAll('#voteRow [data-map]').forEach((b) => { b.querySelector('i').textContent = String(tally[b.dataset.map] || 0); });
@@ -200,6 +204,7 @@ export class UI {
       b.onclick = () => { row.querySelectorAll('.btn').forEach((x) => x.classList.toggle('on', x === b)); onVote(id); };
       row.appendChild(b);
     }
+    this._text('goTitle',m.mode==='br'?(m.w?.id===meId?'VICTORY — LAST SURVIVOR':'BATTLE ROYALE COMPLETE'):'MATCH OVER');
     $('goWinner').textContent = m.w ? `${m.w.n} (${m.w.k} kills)` : '—';
     this._board($('goBody'), m.board, meId);
     $('gameover').classList.remove('hidden');
@@ -292,10 +297,10 @@ export class UI {
     el.textContent = '';
     list.forEach((w, i) => {
       const d = document.createElement('div');
-      d.className = 'slot' + (w.id === cur ? ' on' : '');
+      d.className = 'slot' + (w.id === cur ? ' on' : '')+(w.locked?' locked':'');
       const k = document.createElement('i'); k.textContent = String(i + 1);
       const n = document.createElement('b'); n.textContent = w.tag;
-      const a = document.createElement('span'); a.textContent = String(w.ammo);
+      const a = document.createElement('span'); a.textContent = w.locked?'LOOT':String(w.ammo);
       d.append(k, n, a);
       if (onPick) d.onclick = () => onPick(w.id);
       el.appendChild(d);
