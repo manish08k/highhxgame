@@ -1,3 +1,4 @@
+import { normalizeCosmetics } from '../../client/shared/cosmetics.js';
 import { MAX_NAME } from '../../client/shared/constants.js';
 import { clamp } from '../util.js';
 
@@ -11,10 +12,7 @@ function sanitizeName(raw) {
   return n;
 }
 
-function sanitizeSkin(raw) {
-  const c = Math.floor(Number(raw && raw.c)), h = Math.floor(Number(raw && raw.h));
-  return { c: Number.isFinite(c) ? Math.min(7, Math.max(0, c)) : 0, h: Number.isFinite(h) ? Math.min(3, Math.max(0, h)) : 0 };
-}
+function sanitizeSkin(raw) { return normalizeCosmetics(raw); }
 
 function clientIp(socket) {
   const xf = String(socket.handshake.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -66,6 +64,7 @@ function joinAck(room, p) {
     token: p.token,
     name: p.name,
     color: p.color,
+    skin: p.skin,
     team: p.team,
     mode: room.mode,
     tk: room.teamKills,

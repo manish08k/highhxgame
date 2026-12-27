@@ -1,3 +1,4 @@
+import { normalizeCosmetics, OUTFITS, GUN_SKINS, CHUTES, BACKPACKS, HEADWEAR } from '../../client/shared/cosmetics.js';
 import { randomUUID } from 'node:crypto';
 import { TICK_RATE, DT, SNAPSHOT_RATE, MATCH, PLAYER, MAX_NAME, PACK, REGEN } from '../../client/shared/constants.js';
 import { stepPlayer, createState, eyeOf } from '../../client/shared/movement.js';
@@ -230,7 +231,7 @@ export class GameRoom {
     }
     if (!this.humanCount()) this.resetMatchState(now); // a room with only bots starts fresh when the first player arrives
     const team = this.mode === 'tdm' ? this.assignTeam(prefTeam) : -1;
-    const sk = skin || { c: 0, h: 0 };
+    const sk = normalizeCosmetics(skin);
     const p = new Player(randomUUID().slice(0, 8), socketId, this.uniqueName(name), team >= 0 ? team : sk.c);
     p.team = team;
     p.skin = sk;
@@ -248,7 +249,8 @@ export class GameRoom {
     const now = Date.now();
     const base = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
     const team = this.mode === 'tdm' ? this.assignTeam(null) : -1;
-    const skin = { c: Math.floor(Math.random() * 8), h: Math.floor(Math.random() * 4) };
+    const random=items=>items[Math.floor(Math.random()*items.length)].id;
+    const skin = normalizeCosmetics({c:Math.floor(Math.random()*8),h:Math.floor(Math.random()*HEADWEAR.length),outfit:random(OUTFITS),guns:Object.fromEntries(WEAPON_ORDER.map(w=>[w,random(GUN_SKINS)])),chute:random(CHUTES),backpack:random(BACKPACKS)});
     const p = new Player(randomUUID().slice(0, 8), null, this.uniqueName(`BOT_${base}`), team >= 0 ? team : skin.c);
     p.team = team; p.skin = skin; p.bot = true;
     this.players.set(p.id, p);

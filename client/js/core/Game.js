@@ -4,7 +4,8 @@ import { WEAPONS, WEAPON_ORDER } from '../../shared/weapons.js';
 import { VOICE_LINES } from '../../shared/chat.js';
 import { getMap, rayWorld } from '../../shared/maps.js';
 import { eyeOf } from '../../shared/movement.js';
-import { INTERP_DELAY_MS } from '../config.js';
+import { normalizeCosmetics } from '../../shared/cosmetics.js';
+import { INTERP_DELAY_MS, PLAYER_COLORS } from '../config.js';
 import { buildWorld } from '../world/MapBuilder.js';
 import { Effects } from '../world/Effects.js';
 import { LocalPlayer } from '../entities/LocalPlayer.js';
@@ -53,9 +54,12 @@ export class Game {
     this.map = getMap(res.map);
     this.nades = res.g;
     this.canvas = document.getElementById('game');
-    const low = (this.low = localStorage.getItem('hx_quality') === 'low');
+    const selected=localStorage.getItem('hx_quality');
+    this.quality=['low','balanced','high','ultra'].includes(selected)?selected:'high';
+    const low=(this.low=this.quality==='low');
+    this.cosmetics=normalizeCosmetics(res.skin);
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !low, powerPreference: 'high-performance' }));
-    r.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, this.map.big?1:1.25));
+    r.setPixelRatio(low ? .85 : Math.min(window.devicePixelRatio || 1, this.quality==='ultra'?1.7:this.quality==='balanced'?1:1.25));
     r.shadowMap.enabled = !low;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.autoClear = false;
@@ -63,12 +67,12 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.05, this.map.big?3400:500);
     this.camera.rotation.order = 'YXZ';
-    this.world = buildWorld(this.scene, this.map);
+    this.world = buildWorld(this.scene, this.map, this.quality);
     if (low) this.world.sun.castShadow = false;
-    if(this.map.big){this.dropAvatar=buildModel(0xd8ae55,{c:0,h:0});this.dropAvatar.visible=false;this.scene.add(this.dropAvatar);}
+    if(this.map.big){this.dropAvatar=buildModel(PLAYER_COLORS[this.cosmetics.c],this.cosmetics);this.dropAvatar.visible=false;this.scene.add(this.dropAvatar);}
     this.effects = new Effects(this.scene);
     this.remote = new RemotePlayers(this.scene);this.remote.hideTags=this.mode==='br';
-    this.vm = new ViewModel();
+    this.vm = new ViewModel(this.cosmetics);
     this.local = new LocalPlayer(this.map);
     this.input = new Input(this.canvas);
     this.minimap = this.map.big?new IslandMap(document.getElementById('minimap'),this.map):new Minimap(document.getElementById('minimap'),this.map);
@@ -98,7 +102,7 @@ export class Game {
 
     const sens = document.getElementById('sens'), vol = document.getElementById('vol');
     const fov = document.getElementById('fov'), quality = document.getElementById('quality');
-    sens.value = this.sens; vol.value = this.audio.volume; fov.value = this.baseFov; quality.value = low ? 'low' : 'high';
+    sens.value = this.sens; vol.value = this.audio.volume; fov.value = this.baseFov; quality.value = this.quality;
     sens.oninput = () => { this.sens = Number(sens.value); localStorage.setItem('hx_sens', String(this.sens)); };
     vol.oninput = () => this.audio.setVolume(Number(vol.value));
     fov.oninput = () => { this.baseFov = Number(fov.value); localStorage.setItem('hx_fov', String(this.baseFov)); };
@@ -127,7 +131,8 @@ export class Game {
     ui.hud(true);
     ui.setProtection(res.protectMs > 0);
     ui.showPause(true, 'DEPLOY');
-    this.input.lock();
+    // The room acknowledgement may arrive after browser user activation expires.
+    if(this.input.touch||navigator.userActivation?.isActive)this.input.lock();
     this.running = true;
     this.last = performance.now();
     requestAnimationFrame(this.frame);
@@ -145,7 +150,7 @@ export class Game {
     if (!id || id === this.map.id) return;
     this.world.dispose();
     this.map = getMap(id);
-    this.world = buildWorld(this.scene, this.map);
+    this.world = buildWorld(this.scene, this.map, this.quality);
     if (this.low) this.world.sun.castShadow = false;
     this.local.map = this.map;
     this.minimap = this.map.big?new IslandMap(document.getElementById('minimap'),this.map):new Minimap(document.getElementById('minimap'),this.map);
@@ -238,6 +243,7 @@ export class Game {
     if (!this.alive) { if (code === 'ArrowRight') this.cycleSpec(1); else if (code === 'ArrowLeft') this.cycleSpec(-1); }
     if (code === 'KeyG') this.throwGrenade();
     else if (code === 'KeyR') this.requestReload();
+    else if (code === 'KeyI' && this.alive && !this.local.state.drop) this.vm.inspect();
     else if (code.startsWith('Digit')) { const id = WEAPON_ORDER[Number(code.slice(5)) - 1]; if (id) this.switchTo(id); }
     else if (code === 'KeyZ') { if (this.alive) this.proneToggle = !this.proneToggle; }
     else if (code === 'KeyC' || code === 'Space') this.proneToggle = false; // crouch/jump gets you up from prone
@@ -359,6 +365,7 @@ export class Game {
 
   onResumed(r) {
     this.setMap(r.map);
+    if(r.skin){this.cosmetics=normalizeCosmetics(r.skin);this.vm.setCosmetics(this.cosmetics);}
     this.nades = r.g;
     for (const pid of [...this.remote.map.keys()]) if (!r.players.find((p) => p.id === pid)) this.remote.remove(pid);
     for (const p of r.players) this.remote.add(p);
@@ -436,6 +443,7 @@ export class Game {
 
   onRespawn(r) {
     this.setMap(r.map);
+    if(r.skin){this.cosmetics=normalizeCosmetics(r.skin);this.vm.setCosmetics(this.cosmetics);}
     this.nades = r.g;
     this.unlocked=r.unlocked??15;this.armor=r.armor||0;
     if (this.specHiddenId) { this.remote.setHidden(this.specHiddenId, false); this.specHiddenId = null; }
@@ -571,6 +579,7 @@ export class Game {
     this.world.sun.position.set(cam.position.x - 30, (this.map.big?cam.position.y+75:50), cam.position.z + 20);
     this.world.sun.target.position.set(cam.position.x, this.map.big?cam.position.y-4:0, cam.position.z);
     this.world.sun.target.updateMatrixWorld();
+    this.world.updateVisuals?.(cam.position,now);
   }
 
   frame = (nowMs) => {

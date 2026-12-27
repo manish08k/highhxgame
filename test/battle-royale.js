@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { MAPS, groundAt, rayWorld, nearbyBoxes } from '../client/shared/maps.js';
 import { ISLAND_HALF } from '../client/shared/island.js';
 import { createState, stepPlayer } from '../client/shared/movement.js';
+import { normalizeCosmetics, GUN_SKINS, OUTFITS, HEADWEAR, BACKPACKS, CHUTES } from '../client/shared/cosmetics.js';
+import { WEAPON_ORDER } from '../client/shared/weapons.js';
 import { DT } from '../client/shared/constants.js';
 import { GameRoom, normalizeRules } from '../server/game/GameRoom.js';
 import { Zone } from '../server/game/Zone.js';
@@ -26,6 +28,18 @@ check('elimination, last-survivor victory, and next-round respawn',()=>{const r=
 check('late joins spectate, and an active full room cannot evict living bots',()=>{const r=room({maxPlayers:3,bots:1});r.addPlayer('a','Alpha');r.beginBR(now);const b=r.addPlayer('b','Late');assert.ok(b.spectator&&!b.alive);assert.equal(r.hasSlot(),false);r.stop();});
 check('50-player room starts and server snapshots include BR data',()=>{const r=room({bots:49});const p=r.addPlayer('a','Alpha');assert.equal(r.players.size,50);r.beginBR(now);assert.equal(r.aliveCount(),50);assert.ok(p.state.drop);r.snapshot(now);const s=events.filter(e=>e.name==='snap'&&e.channel==='a').at(-1).data;assert.equal(s.al,50);assert.equal(s.z.length,10);assert.equal(typeof s.lo,'number');assert.ok(s.p.some(row=>row.i===p.id&&row.drop===1));const start=performance.now();for(let i=0;i<180;i++){r.tick(now+i*1000/60);}console.log('    180 simulated ticks (50 participants): '+(performance.now()-start).toFixed(1)+' ms');r.stop();});
 check('zone damages and eliminates without automatic respawn',()=>{const r=room({maxPlayers:4});const a=r.addPlayer('a','Alpha'),b=r.addPlayer('b','Beta');r.beginBR(now);a.state=createState(990,10,990);a.hp=.001;r.zone.r=1;r.zone.cx=0;r.zone.cz=0;r.tick(now+10);assert.equal(a.alive,false);assert.equal(a.respawnAt,0);assert.equal(r.state,'over');r.stop();});
+check('cosmetic catalog validates unique IDs and legacy or hostile inputs',()=>{
+  assert.equal(GUN_SKINS.length,10);assert.equal(OUTFITS.length,8);assert.equal(HEADWEAR.length,6);assert.equal(BACKPACKS.length,5);assert.equal(CHUTES.length,5);
+  for(const list of [GUN_SKINS,OUTFITS,BACKPACKS,CHUTES])assert.equal(new Set(list.map(a=>a.id)).size,list.length);
+  const old=normalizeCosmetics({c:3,h:2});assert.equal(old.c,3);assert.equal(old.h,2);assert.equal(old.outfit,'ranger');assert.ok(WEAPON_ORDER.every(w=>old.guns[w]==='field'));
+  const invalid=normalizeCosmetics({c:Infinity,h:-4,outfit:'<bad>',guns:{ar:'ember',smg:'bogus',extra:'gold'},chute:{id:'night'},backpack:'rescue'});
+  assert.deepEqual(invalid,{c:0,h:0,outfit:'ranger',guns:{ar:'ember',smg:'field',sg:'field',sn:'field'},chute:'sand',backpack:'rescue'});
+  assert.deepEqual(normalizeCosmetics(null),normalizeCosmetics([]));
+});
+check('cosmetics do not change movement, armor, health or weapon stats',()=>{
+  const r=room();const a=r.addPlayer('a','Alpha',null,{outfit:'arctic',guns:{smg:'gold'},chute:'flame'}),b=r.addPlayer('b','Beta');
+  assert.equal(a.skin.guns.smg,'gold');assert.equal(a.hp,b.hp);assert.equal(a.armor,b.armor);assert.equal(a.weapon,b.weapon);assert.deepEqual(a.mags,b.mags);r.stop();
+});
 const {server,io,manager,accounts}=createServer();const sockets=[];
 try{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
@@ -34,7 +48,10 @@ try{
  const a=await open(),b=await open();const c=await ack(a,'createRoom',{mode:'br',maxPlayers:50,bots:0});
  assert.ok(c.ok);assert.equal(c.info.mode,'br');assert.equal(c.info.mapName,'Operation Island');
  assert.ok((await ack(b,'joinRoom',{code:c.code})).ok);
- const A=await ack(a,'join',{name:'Alpha'}),B=await ack(b,'join',{name:'Beta'});assert.ok(A.ok&&B.ok);assert.equal(A.mapRevision,2);assert.equal(A.map,'island');
+ const skin={c:4,h:5,outfit:'crimson',guns:{ar:'ember',smg:'glacier'},backpack:'rescue',chute:'flame'};const A=await ack(a,'join',{name:'Alpha',skin}),B=await ack(b,'join',{name:'Beta'});assert.ok(A.ok&&B.ok);assert.equal(A.mapRevision,2);assert.equal(A.map,'island');
+ assert.deepEqual(A.skin,normalizeCosmetics(skin));assert.deepEqual(B.players.find(p=>p.id===A.id).skin,A.skin);a.disconnect();
+ const resumed=await open();const R=await ack(resumed,'resume',{code:c.code,id:A.id,token:A.token});assert.ok(R.ok);assert.deepEqual(R.skin,A.skin);
+ console.log('  ✓ equipped skins travel through join, other player metadata and reconnection');passed++;
  const r=manager.get(c.code);r.beginBR(Date.now());const s=await new Promise(resolve=>b.once('snap',resolve));assert.equal(s.al,2);assert.ok(s.p.some(p=>p.i===B.id&&p.drop===1));
  console.log('  ✓ real Socket.IO clients join the same BR room and receive deployment snapshots');passed++;
 }finally{sockets.forEach(s=>s.disconnect());manager.close();await accounts.close();io.close();server.close();}

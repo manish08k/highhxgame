@@ -2,7 +2,9 @@ import { Network } from './net/Network.js';
 import { UI } from './ui/UI.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { Game } from './core/Game.js';
-import { SERVER_URL, PLAYER_COLORS } from './config.js';
+import { SERVER_URL } from './config.js';
+import { Locker } from './ui/Locker.js';
+import { normalizeCosmetics } from '../shared/cosmetics.js';
 
 const ui = new UI();
 const audio = new AudioManager();
@@ -116,30 +118,14 @@ function roomOptions() {
   return o;
 }
 
-// ---------------- look (colour + hat) ----------------
-const HATS = ['HELMET', 'CAP', 'BEANIE', 'HOOD'];
-let skin = { c: 0, h: 0 };
-try { skin = { ...skin, ...JSON.parse(localStorage.getItem('hx_skin') || '{}') }; } catch (_) { /* ignore */ }
-function buildSkinPicker() {
-  const sw = $('swatches'), hats = $('hats');
-  sw.textContent = ''; hats.textContent = '';
-  PLAYER_COLORS.forEach((c, i) => {
-    const el = document.createElement('i');
-    el.style.background = `#${c.toString(16).padStart(6, '0')}`;
-    el.className = i === skin.c ? 'on' : '';
-    el.onclick = () => { skin.c = i; save(); };
-    sw.appendChild(el);
-  });
-  HATS.forEach((n, i) => {
-    const b = document.createElement('button');
-    b.className = `btn ghost${i === skin.h ? ' on' : ''}`;
-    b.textContent = n;
-    b.onclick = () => { skin.h = i; save(); };
-    hats.appendChild(b);
-  });
-  function save() { localStorage.setItem('hx_skin', JSON.stringify(skin)); buildSkinPicker(); }
-}
-buildSkinPicker();
+// ---------------- cosmetic locker ----------------
+let skin=normalizeCosmetics();
+try{skin=normalizeCosmetics(JSON.parse(localStorage.getItem('hx_skin')||'{}'));}catch(_){}
+const locker=new Locker(skin,s=>{skin=s;localStorage.setItem('hx_skin',JSON.stringify(s));});
+$('menuLocker').onclick=()=>locker.open();
+$('lobbyLocker').onclick=()=>locker.open();
+$('menuQuality').value=['low','balanced','high','ultra'].includes(localStorage.getItem('hx_quality'))?localStorage.getItem('hx_quality'):'high';
+$('menuQuality').onchange=e=>localStorage.setItem('hx_quality',e.target.value);
 
 $('createBtn').onclick = async () => {
   if (!validName()) return;
@@ -185,7 +171,7 @@ $('joinBtn').onclick = async () => {
     const res = await net.join(name, team, token, skin);
     if(res.mode==='br'&&res.mapRevision!==2){net.leaveRoom();throw Error('Island update mismatch: deploy the updated backend before playing.');}
     ui.screen(null);
-    new Game({ net, ui, audio }).start(res);
+    new Game({ net, ui, audio }).start({...res,skin:res.skin||skin});
   } catch (err) {
     ui.lobbyError(err.message);
     $('joinBtn').disabled = false;

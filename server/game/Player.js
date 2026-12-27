@@ -1,3 +1,4 @@
+import { normalizeCosmetics } from '../../client/shared/cosmetics.js';
 import { randomUUID } from 'node:crypto';
 import { createState } from '../../client/shared/movement.js';
 import { PLAYER } from '../../client/shared/constants.js';
@@ -34,7 +35,7 @@ export class Player {
     this.awayTimer = null;
     this.bot = false;
     this.brain = null;
-    this.skin = { c: 0, h: 0 };
+    this.skin = normalizeCosmetics();
     this.grenades = 2;
     this.nextNadeAt = 0;
     this.streak = 0;

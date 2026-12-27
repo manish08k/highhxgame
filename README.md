@@ -100,3 +100,9 @@ third-person ground combat are outside this upgrade.
 Automated checks: `npm test` includes `test/battle-royale.js` for terrain, shared
 physics, loot, zone lifecycle, elimination, 50 participants, and actual Socket.IO
 multiplayer. The 50-player simulated room test is not a hosted 50-human load test.
+
+## Graphics and cosmetic locker
+- Open **Locker** in the main menu or room lobby. Equip original weapon finishes individually for AR, SMG, shotgun and sniper, plus outfits, headwear, backpacks and parachutes. Every cosmetic is free; selection is saved in this browser. Other players see the server-validated look in multiplayer.
+- Drag the 3D preview to rotate. Press **I** in a match to inspect your equipped weapon; skins have no effect on combat stats.
+- Select graphics before joining: **Low**, **Balanced**, **High** (default) or **Ultra**. The Island uses layered procedural ground, road shoulders, animated water, clouds, foliage, near-camera grass and improved weapon materials. High and Ultra enable tree shadows; Ultra adds denser foliage; choose Balanced or Low on weaker hardware. Changes from pause settings apply on the next match load.
+- Deploy the updated client and server together. No asset downloads or new runtime packages are required.

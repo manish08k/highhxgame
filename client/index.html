@@ -51,6 +51,7 @@
       <option value="tdm">MODE: TEAM DEATHMATCH (RED vs BLUE)</option>
     </select>
     <button id="createBtn" class="btn primary" disabled>CREATE ROOM</button>
+    <div class="row"><button id="menuLocker" class="btn ghost">COSMETIC LOCKER</button><select id="menuQuality" aria-label="Graphics quality"><option value="low">LOW</option><option value="balanced">BALANCED</option><option value="high" selected>HIGH</option><option value="ultra">ULTRA</option></select></div>
     <div class="or">— OR JOIN WITH A CODE —</div>
     <div class="row">
       <input id="codeInput" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false">
@@ -59,7 +60,7 @@
     <button id="menuFs" class="btn ghost">FULLSCREEN</button>
     <div class="online"><span class="dot"></span><b id="onlineCount">0</b> players online</div>
     <div id="connStatus" class="bad">CONNECTING TO SERVER…</div>
-    <div class="help">WASD move · SHIFT sprint · SPACE jump · LMB fire · R reload · M island map · ESC pause</div>
+    <div class="help">WASD move · SHIFT sprint · SPACE jump · LMB fire · R reload · I inspect weapon · M island map · ESC pause</div>
   </div>
 </section>
 
@@ -78,8 +79,7 @@
     <div id="lobbyRules"></div>
     <div id="skinPick">
       <div class="roster-title">YOUR LOOK</div>
-      <div id="swatches"></div>
-      <div id="hats" class="row"></div>
+      <div class="row locker-lobby"><span id="lockerSummary"></span><button id="lobbyLocker" class="btn ghost">EDIT LOADOUT</button></div>
     </div>
     <div id="teamPick" class="hidden">
       <div class="roster-title">CHOOSE YOUR TEAM</div>
@@ -96,6 +96,18 @@
       <button id="backBtn" class="btn ghost">BACK</button>
       <button id="joinBtn" class="btn primary">JOIN MATCH</button>
     </div>
+  </div>
+</section>
+
+<section id="locker" class="overlay hidden" aria-label="Cosmetic locker">
+  <div class="locker-panel">
+    <header class="locker-head"><div><strong>HIGHHX <span>LOCKER</span></strong><p>Customize your operator and equipment.</p></div><button id="lockerClose" class="btn ghost">DONE</button></header>
+    <nav id="lockerTabs" class="locker-tabs" aria-label="Cosmetic categories"></nav>
+    <div class="locker-content">
+      <div class="locker-preview"><canvas id="lockerCanvas"></canvas><div id="lockerPreviewError" class="hidden">3D preview unavailable on this device.</div><div class="locker-preview-caption"><strong id="lockerSelected"></strong><small>Drag to rotate · Cosmetic only</small></div></div>
+      <div class="locker-options"><label id="lockerWeaponWrap" class="hidden">WEAPON <select id="lockerWeapon"></select></label><div id="lockerItems"></div></div>
+    </div>
+    <footer class="locker-foot"><div><small>TEAM BADGE COLOR</small><div id="lockerColors"></div></div><span class="locker-free">ALL COSMETICS FREE</span><button id="lockerReset" class="btn ghost">RESET LOADOUT</button></footer>
   </div>
 </section>
 
@@ -143,7 +155,7 @@
     <button id="resumeBtn" class="btn primary">RESUME</button>
     <label>SENSITIVITY <input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
     <label>FIELD OF VIEW <input id="fov" type="range" min="60" max="100" step="1" value="75"></label>
-    <label>GRAPHICS <select id="quality"><option value="high">HIGH (shadows)</option><option value="low">LOW (faster, applies on next join)</option></select></label>
+    <label>GRAPHICS <select id="quality"><option value="low">LOW — performance</option><option value="balanced">BALANCED</option><option value="high">HIGH — detailed nature</option><option value="ultra">ULTRA — dense foliage and shadows</option></select></label>
     <label>VOLUME <input id="vol" type="range" min="0" max="1" step="0.05" value="0.6"></label>
     <button id="fsBtn" class="btn ghost">FULLSCREEN</button>
     <button id="leaveBtn" class="btn danger">LEAVE MATCH</button>

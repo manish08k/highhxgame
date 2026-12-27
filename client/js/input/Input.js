@@ -24,12 +24,11 @@ export class Input {
       if (!this.touchActive) { this.touchActive = true; if (this.onLockChange) this.onLockChange(true); }
       return;
     }
+    const standard=()=>{try{const p=this.canvas.requestPointerLock();p?.catch?.(()=>{});}catch(_){}};
     try {
       const p = this.canvas.requestPointerLock({ unadjustedMovement: true });
-      if (p && p.catch) p.catch(() => { try { this.canvas.requestPointerLock(); } catch (_) { /* ignore */ } });
-    } catch (_) {
-      try { this.canvas.requestPointerLock(); } catch (__) { /* ignore */ }
-    }
+      p?.catch?.(e=>{if(e?.name==='NotSupportedError'||e?.name==='TypeError')standard();});
+    } catch (_) { standard(); }
   }
   unlock() {
     if (this.touch) {
