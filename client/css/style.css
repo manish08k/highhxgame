@@ -319,3 +319,7 @@ body[data-hud=large] #hud{font-size:19px}body[data-hud=large] #minimap{width:230
 #touch .bag{right:290px;bottom:158px;width:52px;height:52px}
 #touch .melee{right:290px;bottom:220px;width:52px;height:52px}
 @media(max-width:650px){#touch .loot,#touch .bag,#touch .melee{right:12px;width:44px;height:44px}#touch .loot{bottom:300px}#touch .bag{bottom:352px}#touch .melee{bottom:404px}}
+
+.locker-search,#socialExtra{width:100%;box-sizing:border-box;background:#111f27;border:1px solid #526971;color:#e7ebea;padding:10px;margin-bottom:12px;border-radius:3px}
+.social-mail{max-height:250px;overflow:auto;border-top:1px solid #344c55;margin:12px 0;padding:8px;overflow-wrap:anywhere}
+.hq-stage-emotes{flex-wrap:wrap}

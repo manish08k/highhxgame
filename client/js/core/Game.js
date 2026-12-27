@@ -100,6 +100,7 @@ export class Game {
       this.yaw -= mx * k;this.yaw=Math.atan2(Math.sin(this.yaw),Math.cos(this.yaw));
       this.pitch = clamp(this.pitch - my * k, -1.5, 1.5);
     };
+    this.input.onPadMap=()=>{if(this.mode==='br')this.toggleMap();};
     this.input.onKeyDown = (code) => this.onKey(code);
     this.input.onWheel = (dir) => {
       const i = WEAPON_ORDER.indexOf(this.weaponId);
@@ -326,6 +327,7 @@ export class Game {
     const n = this.net, ui = this.ui, id = this.me.id;
     n.on('snap', (s) => this.onSnap(s));
     n.on('shot', (s) => this.onRemoteShot(s));
+    n.on('projectileImpact',s=>{this.v1.fromArray(s.from);this.v2.fromArray(s.to);this.effects.tracer(this.v1,this.v2);this.effects.impact(this.v2,s.kind===1?'blood':'spark');});
     n.on('hit', (h) => {
       ui.hitMarker(h.k ? 'kill' : h.h ? 'head' : 'hit');
       this.audio.hit(!!h.h, !!h.k);
@@ -356,7 +358,7 @@ export class Game {
     n.on('kicked', (k) => { this.running = false; alert(`You were ${k.reason}.`); location.href = location.pathname; });
     n.on('died', (d) => this.onDied(d));
     n.on('elim',d=>ui.notice('ELIMINATED · #'+d.place+' / '+d.of,'kill'));
-    n.on('inventory',d=>{this.inventory=d.inventory||blankInventory();this.unlocked=d.unlocked;this.nades=d.g;this.armor=d.armor;this.ammoBy={...d.mags};this.setWeaponLocal(d.weapon);this.ammo=d.ammo;this.gear?.sync(d);if(d.notice)ui.notice(d.notice.toUpperCase());});
+    n.on('inventory',d=>{this.inventory=d.inventory||blankInventory();this.unlocked=d.unlocked;this.nades=d.g;this.armor=d.armor;this.ammoBy={...d.mags};if(this.weaponId!==d.weapon||this.weapon.key!==this.inventory.guns[d.weapon])this.setWeaponLocal(d.weapon);else{this.weapon=weaponFor(this.inventory,d.weapon);this.vm.setAttachments(this.inventory.attachments?.[d.weapon]);}this.ammo=d.ammo;this.gear?.sync(d);if(d.notice)ui.notice(d.notice.toUpperCase());});
     n.on('downed',()=>{this.downed=true;ui.notice('DOWNED · TEAMMATE CAN REVIVE YOU');});
     n.on('revived',d=>{this.downed=false;this.hp=d.hp;ui.notice('REVIVED');});
     n.on('teamMarker',d=>{this.teamMarkers.set(d.id,d);});
@@ -442,6 +444,7 @@ export class Game {
     this.packMask = s.pk;
     this.flight=s.flight;this.objects?.sync(s.items,s.vehicles,s.flight,s.cargo,s.flags,s.lifts);
     if(this.mode==='br'){this.map.broken=new Set(s.broken||[]);this.world.updateBroken?.(this.map.broken);this.gear?.update(s);this.zone=s.z;this.brAlive=s.al;this.world.updateZone?.(s.z);this.world.loot?.forEach((o,i)=>o.visible=!!(s.lo&(1<<i)));this.remote.pruneInterest(new Set(s.p.map(p=>p.i)));}
+    for(const b of s.projectiles||[]){this.effects.tracer(this.v1.set(b[1],b[2],b[3]),this.v2.set(b[4],b[5],b[6]));}
     this.updateGrenades(s.gr);
     this.world.packs.forEach((g, i) => { g.visible = !!((s.pk >> i) & 1); });
     if (this.mode === 'tdm') this.ui.setTeamScore(s.tk, true);
@@ -511,7 +514,7 @@ export class Game {
   setWeaponLocal(id) {
     this.weaponId = id;
     this.weapon = this.mode==='br'?weaponFor(this.inventory,id):WEAPONS[id];
-    this.vm.setWeapon(id,this.weapon.key);this.avatar.setWeapon(id,this.weapon.key);
+    this.vm.setWeapon(id,this.weapon.key);this.vm.setAttachments(this.inventory.attachments?.[id]);this.avatar.setWeapon(id,this.weapon.key);
     this.reloading = false;
     this.ammo = this.ammoBy[id] ?? this.weapon.mag;
   }
@@ -553,7 +556,7 @@ export class Game {
     if (!this.alive && this.input.mouseDown && now > this.specCycleAt) { this.specCycleAt = now + 400; this.cycleSpec(1); }
     if (!this.alive || this.downed || this.local.state.vehicle || this.local.state.lift || this.local.state.swim || this.local.state.climb || (this.mode==='br'&&!this.inventory.guns[this.weaponId]) || this.local.state.drop || this.matchState !== 'playing' || !this.input.locked) return;
     if (this.reloading && now > this.reloadEnd + 800) this.reloading = false;
-    if (!this.input.mouseDown || this.reloading || now < this.nextShotAt) return;
+    if (!(this.input.mouseDown||this.input.padFire) || this.reloading || now < this.nextShotAt) return;
     if (this.ammo <= 0) { this.nextShotAt = now + 300; this.audio.empty(); this.requestReload(); return; }
     this.fire(now);
   }
@@ -573,6 +576,7 @@ export class Game {
     if(this.thirdActive){this.avatar.flash(now);this.avatar.muzzleWorld(this.v1);}
     else this.vm.muzzleToWorld(this.camera, this.v1);
     this.effects.muzzleLight(this.v1);
+    if(this.mode==='br')return; // BR tracers and impacts follow server projectiles.
     const n = Math.min(w.pellets, 4);
     const maxT = Math.min(120, w.range);
     for (let i = 0; i < n; i++) {
@@ -666,6 +670,7 @@ export class Game {
     const dt = Math.min(0.1, (nowMs - this.last) / 1000);
     this.last = nowMs;
 
+    this.input.pollGamepad(dt);
     this.acc += dt;
     let steps = 0;
     while (this.acc >= DT && steps < 5) { this.simTick(); this.acc -= DT; steps++; }
@@ -675,10 +680,21 @@ export class Game {
     const speed = Math.hypot(st.vx, st.vz);
     const k = this.input.keys;
     this.sprinting = this.alive && this.input.locked && st.stance === 0 && (k.has('ShiftLeft') || k.has('ShiftRight')) && k.has('KeyW') && speed > 6;
-    this.ads = this.alive && !st.vehicle&&!st.swim&&!st.climb&&!this.downed&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId])&&!st.drop && this.input.locked && this.matchState === 'playing' && this.input.rightDown && !this.reloading && !this.sprinting;
+    this.ads = this.alive && !st.vehicle&&!st.swim&&!st.climb&&!this.downed&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId])&&!st.drop && this.input.locked && this.matchState === 'playing' && (this.input.rightDown||this.input.padAim) && !this.reloading && !this.sprinting;
 
     this.remote.update(this.serverNow() - INTERP_DELAY_MS, dt, nowMs,this.camera.position);
     this.effects.update(dt);
+    // Footsteps follow actual interpolated travel, never stationary animation.
+    for(const e of this.remote.map.values()){
+      const t=e.buf.at(-1),p=e.model.position,prev=e.stepPos;e.stepPos={x:p.x,y:p.y,z:p.z};
+      if(!prev||!t?.a||!t.g||t.drop||t.vehicle||t.swim||t.climb||t.c===2){e.stepMeter=0;continue;}
+      const walked=Math.hypot(p.x-prev.x,p.z-prev.z),dx=p.x-st.x,dz=p.z-st.z,dist=Math.hypot(dx,dz,p.y-st.y);
+      if(walked>3||dist>42||dist<.2){e.stepMeter=0;continue;}
+      e.stepMeter=(e.stepMeter||0)+walked;
+      if(e.stepMeter> (t.c===1?1.6:2.2)){e.stepMeter=0;const pan=(dx*Math.cos(this.yaw)-dz*Math.sin(this.yaw))/dist;
+        const blocked=rayWorld(this.map,st.x,st.y+1.3,st.z,dx/dist,(p.y-st.y)/dist,dz/dist,dist)<dist-.4;
+        this.audio.step('grass',{gain:(t.c===1?.32:1)*(blocked?.4:1)/Math.pow(1+dist*.12,2),pan});}
+    }
     this._camera(dt, nowMs, this.acc / DT);
     this.handleFire(nowMs);
     this.world.packs.forEach((g, i) => {
@@ -712,6 +728,11 @@ export class Game {
     ui.setCrosshair(Math.round(gap * (this.ads ? 0.5 : 1) * (st.stance ? 0.7 : 1)));
     ui.showScoreboard(this.input.keys.has('Tab'));
     this.fpsFrames++; this.fpsT += dt;
+    // Dynamic resolution responds to sustained performance; never exceed the selected quality cap.
+    this.adaptiveTime=(this.adaptiveTime||0)+dt;
+    if(this.adaptiveTime>=3&&this.fps>0){this.adaptiveTime=0;const r=this.renderer,old=r.getPixelRatio(),cap=this.quality==='low'?.85:Math.min(window.devicePixelRatio||1,this.quality==='ultra'?1.7:this.quality==='balanced'?1:1.25);
+      const next=this.fps<42?Math.max(.65,old-.1):this.fps>58?Math.min(cap,old+.05):old;if(Math.abs(next-old)>.01){r.setPixelRatio(next);this._resize();}}
+
     if (this.fpsT >= 0.5) { this.fps = Math.round(this.fpsFrames / this.fpsT); this.fpsFrames = 0; this.fpsT = 0; ui.setNet(`ROOM ${this.code} · ${this.fps} FPS · ${this.net.rtt} ms`); }
 
     if (this.frameN++ % 3 === 0) {

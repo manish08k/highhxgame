@@ -31,7 +31,7 @@ export function registerAccountRoutes(app, accounts) {
   }));
   app.post('/api/social',wrap(async req=>{
     const m=/^Bearer (.+)$/.exec(req.get('Authorization')||'');const user=m&&await accounts.userFromToken(m[1]);if(!user)throw new HttpError(401,'Not signed in');
-    return {profile:await accounts.socialAction(user,req.body?.action,req.body?.name)};
+    return {profile:await accounts.socialAction(user,req.body?.action,req.body?.name,req.body?.extra)};
   },true));
   app.post('/api/region',wrap(async req=>{const m=/^Bearer (.+)$/.exec(req.get('Authorization')||'');const user=m&&await accounts.userFromToken(m[1]);if(!user)throw new HttpError(401,'Not signed in');return {profile:await accounts.setRegion(user,req.body?.region)};}));
   app.get('/api/leaderboard', wrap(async req => ({ top: await accounts.leaderboard(10,typeof req.query.region==='string'?req.query.region:undefined) })));

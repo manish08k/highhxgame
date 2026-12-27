@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ARSENAL } from '../../shared/expansion.js';
-const palette={gun:0x4b8ac4,ammo:0xab8d53,med:0x5a9e80,armor:0x92adb7,frag:0x6c8358,scope:0xc1a0e1,pack:0x8e7861,crate:0x665740,drop:0xe59c40};
+const palette={gun:0x4b8ac4,ammo:0xab8d53,med:0x5a9e80,armor:0x92adb7,frag:0x6c8358,scope:0xc1a0e1,grip:0x8c98a7,stabilizer:0x7bb8c2,quickmag:0xe6bf6a,pack:0x8e7861,crate:0x665740,drop:0xe59c40};
 const materials=new Map(), geos=new Map();
 function material(color){if(!materials.has(color))materials.set(color,new THREE.MeshStandardMaterial({color,roughness:.72,metalness:.12}));return materials.get(color);}
 function geo(w,h,d){const k=[w,h,d].join(':');if(!geos.has(k))geos.set(k,new THREE.BoxGeometry(w,h,d));return geos.get(k);}
@@ -15,7 +15,7 @@ function item(o){const g=new THREE.Group(),c=palette[o.kind]||0xcccccc;
   }else if(o.kind==='med'){
     box(g,.45,.16,.30,0,.09,0,0xe8e7da);box(g,.06,.02,.2,0,.18,0,0x9b3030);box(g,.20,.02,.06,0,.185,0,0x9b3030);
   }else if(o.kind==='frag'){tube(g,.085,.17,0,.1,0,c);box(g,.04,.05,.08,0,.21,0,0x303b35);}
-  else if(o.kind==='scope'){tube(g,.06,.27,0,.1,0,c).rotation.x=Math.PI/2;box(g,.13,.06,.13,0,.04,0,0x38464b);}
+  else if(['scope','grip','stabilizer','quickmag'].includes(o.kind)){tube(g,.06,.27,0,.1,0,c).rotation.x=Math.PI/2;box(g,.13,.06,.13,0,.04,0,0x38464b);}
   else{box(g,o.kind==='pack'?.42:.30,.17,o.kind==='armor'?.38:.28,0,.10,0,c);}
   return g;
 }

@@ -67,7 +67,7 @@ export class GameRoom {
     this.timer = null;
     this.packs = this.map.packs.map(() => ({ active: true, at: 0 }));
     this.loot = (this.map.loot||[]).map(()=>true);
-    this.grenades = [];
+    this.grenades = [];this.projectiles=[];this.projectileId=0;
     this.gear=this.mode==='br'?new BattleInventory(this):null;this.transport=this.mode==='br'?new BattleVehicles(this):null;
     this.gid = 0;
     this.votes = new Map();
@@ -162,7 +162,7 @@ export class GameRoom {
       }
     }
 
-    if(this.state==='playing'){if(this.variant==='ctf')this.stepFlags(now);this.stepGrenades(now);this.gear?.tick(now);if(this.mode==='br'&&this.brField>1&&this.brGroups>1&&this.remainingGroups()<=1)this.endMatch(now);}
+    if(this.state==='playing'){if(this.variant==='ctf')this.stepFlags(now);this.stepGrenades(now);this.stepProjectiles(now);this.gear?.tick(now);if(this.mode==='br'&&this.brField>1&&this.brGroups>1&&this.remainingGroups()<=1)this.endMatch(now);}
 
     if (now - this.lastSnapAt >= 1000 / SNAPSHOT_RATE - 2) {
       this.lastSnapAt = now;
@@ -187,6 +187,7 @@ export class GameRoom {
     }
     else if(d.action==='pickup')this.gear.pickup(p,d.id);
     else if(d.action==='use')this.gear.use(p,d.kind);
+    else if(d.action==='detach')this.gear.detach(p,d.key,d.slot);
     else if(d.action==='drop')this.gear.drop(p,d.kind,d.key);
     else if(d.action==='vehicle')this.transport.enter(p,d.id);
     else if(d.action==='revive'&&this.state==='playing'&&p.alive&&!p.downed&&!p.away&&!p.vehicle&&!p.state.drop&&this.rules.squad>1){
@@ -200,7 +201,7 @@ export class GameRoom {
     this.state = 'playing';
     this.matchEndsAt = now + this.rules.timeLimitMs;
     this.zone.reset();
-    this.zone.start(now);this.gear.reset();this.gear.nextDrop=now+90000;this.transport.reset();
+    this.zone.start(now);this.projectiles.length=0;this.gear.reset();this.gear.nextDrop=now+90000;this.transport.reset();
     const reverse=Math.random()<.5?1:-1;
     this.flight={start:now,duration:24000,ax:-920*reverse,az:-420*reverse,bx:920*reverse,bz:420*reverse,x:-920*reverse,y:185,z:-420*reverse,yaw:Math.atan2(-1840*reverse,-840*reverse),active:true};
     // Spread AI deployments over reachable, unobstructed ground sites instead of stacking rooftops.
@@ -279,7 +280,7 @@ export class GameRoom {
     this.matchEndsAt = now + this.rules.timeLimitMs;
     this.packs.forEach((pk) => { pk.active = true; });
     this.teamKills = [0, 0];this.round=1;this.roundAt=0;this.flight=null;this.flags=null;this.map.broken?.clear();this.breakHealth.clear();
-    this.grenades.length = 0;
+    this.grenades.length = 0;this.projectiles.length=0;
     this.loot.fill(true);
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.spectator = false; p.eliminated = false; p.place = 0; p.diedAt=0; p.boostUntil=0; this.respawn(p, now, false); }
   }
@@ -418,6 +419,15 @@ export class GameRoom {
     const T = clamp(num(data.t, now - 100), now - 350, now);
     const boost = (now < p.boostUntil ? 1.3 : 1) * (p.bot && this.mode === 'br' ? 0.4 : 1); // BR bots hit softer so rounds last
 
+    if(this.mode==='br'){
+      for(let i=0;i<w.pellets&&this.projectiles.length<1024;i++){
+        const yaw=baseYaw+(Math.random()-.5)*spread,pitch=clamp(basePitch+(Math.random()-.5)*spread,-1.55,1.55),cp=Math.cos(pitch);
+        const speed={ar:200,smg:175,sg:155,sn:330}[w.id];
+        this.projectiles.push({id:++this.projectileId,owner:p,o:[...o],v:[-Math.sin(yaw)*cp*speed,Math.sin(pitch)*speed,-Math.cos(yaw)*cp*speed],left:w.range,range:w.range,damage:w.damage*boost,headMult:w.headMult,penetrated:false});
+      }
+      this.emitBRShot(p,'shot',{id:p.id,w:w.id,es:[],ks:[]},o);
+      this.sendAmmo(p, now);if(!p.ammo)this.startReload(p,now);return;
+    }
     const ends = [];
     const kinds = [];
     const hits = new Map();
@@ -453,11 +463,39 @@ export class GameRoom {
     if (p.ammo === 0) this.startReload(p, now);
   }
 
+  emitBRShot(p,event,data,o,includeOwner=false){
+    for(const h of this.players.values())if((includeOwner||h!==p)&&!h.bot&&!h.away&&h.socketId&&(!h.alive||Math.hypot(o[0]-h.state.x,o[2]-h.state.z)<320))this.toPlayer(h,event,data);
+  }
+  stepProjectiles(now){
+    if(!this.projectiles.length)return;
+    const active=[];
+    for(const b of this.projectiles){
+      if(!this.players.has(b.owner.id))continue;
+      b.v[1]-=8*DT;
+      const velocity=Math.hypot(...b.v),d=b.v.map(v=>v/velocity),len=Math.min(b.left,velocity*DT),start=[...b.o];
+      const hit=hitscan(b.o,d,b.owner,this.players,now,len,this.map);
+      const end=b.o.map((v,i)=>v+d[i]*hit.t);
+      b.prev=start;b.o=end;b.left-=hit.t;
+      if(hit.player){
+        if(now>=hit.player.protectedUntil&&hit.player.alive)this.damage(b.owner,hit.player,Math.round(b.damage*(hit.head?b.headMult:1)*(.65+.35*b.left/b.range)),hit.head,now);
+        this.emitBRShot(b.owner,'projectileImpact',{from:start,to:end,kind:1},end,true);
+      }else if(hit.t<len-.001){
+        const fixture=[...nearbyBoxes(this.map,end[0],end[2],2)].find(x=>x.breakId&&!this.map.broken.has(x.breakId)&&Math.abs(rayAABB(...start,...d,x)-hit.t)<.03);
+        if(fixture)this.breakObject(fixture,b.damage);
+        this.emitBRShot(b.owner,'projectileImpact',{from:start,to:end,kind:2},end,true);
+        // Only a destroyed glass panel is penetrable; solid level geometry always stops a shot.
+        if(fixture?.type==='glass'&&this.map.broken.has(fixture.breakId)&&!b.penetrated&&b.left>.1){b.penetrated=true;b.damage*=.6;b.o=end.map((v,i)=>v+d[i]*.08);b.left-=.08;active.push(b);}
+      }else if(b.left>.01)active.push(b);
+      if(this.state!=='playing')break;
+    }
+    this.projectiles=this.state==='playing'?active:[];
+  }
+
   handleSwitch(p, id) {
     if(!WEAPON_ORDER.includes(id)||['gun','sniper'].includes(this.variant))return;
     const w = this.gear&&WEAPON_ORDER.includes(id)?weaponFor(p.inventory,id):WEAPONS[id];
     const now = Date.now();
-    if (!w || (this.mode==='br' && !(p.unlocked&(1<<WEAPON_ORDER.indexOf(id)))) || this.state !== 'playing' || !p.alive || p.away || p.downed || p.vehicle || w === p.weapon) return;
+    if (!w || (this.mode==='br' && !(p.unlocked&(1<<WEAPON_ORDER.indexOf(id)))) || this.state !== 'playing' || !p.alive || p.away || p.downed || p.vehicle || w.id === p.weapon.id) return;
     p.mags[p.weapon.id] = p.ammo;
     p.weapon = w;
     p.ammo = p.mags[w.id];
@@ -605,7 +643,7 @@ export class GameRoom {
   breakObject(b,damage){const hp=(this.breakHealth.get(b.breakId)??b.hp)-damage;this.breakHealth.set(b.breakId,hp);if(hp<=0)this.map.broken.add(b.breakId);}
   releaseFlag(p){for(const f of this.flags||[])if(f.carrier===p.id){f.carrier=null;f.x=p.state.x;f.z=p.state.z;f.y=p.state.y;f.dropped=true;f.returnAt=Date.now()+20000;}}
   stepFlags(now){
-    if(!this.flags){const sp=this.map.spawns;const a=sp[0],b=sp.reduce((best,s)=>Math.hypot(s[0]-a[0],s[1]-a[1])>Math.hypot(best[0]-a[0],best[1]-a[1])?s:best,a);this.flags=[a,b].map((s,team)=>({id:'flag'+team,team,x:s[0],z:s[1],y:0,bx:s[0],bz:s[1],by:0,carrier:null,dropped:false}));}
+    if(!this.flags){const sp=this.map.spawns;const a=sp[0],b=sp.reduce((best,s)=>Math.hypot(s[0]-a[0],s[1]-a[1])>Math.hypot(best[0]-a[0],best[1]-a[1])?s:best,a);this.flags=[a,b].map((s,team)=>({id:'flag'+team,team,x:s[0],z:s[1],y:0,bx:s[0],bz:s[1],by:0,carrier:null,dropped:false}));return;}
     const reset=f=>{f.x=f.bx;f.z=f.bz;f.y=f.by;f.carrier=null;f.dropped=false;};
     for(const f of this.flags){
       if(f.carrier){const p=this.players.get(f.carrier);if(!p?.alive||p.away){if(p)this.releaseFlag(p);else reset(f);continue;}f.x=p.state.x;f.z=p.state.z;f.y=p.state.y;const home=this.flags[p.team];
@@ -713,7 +751,7 @@ export class GameRoom {
 
   endMatch(now, winner) {
     if (this.state !== 'playing') return;
-    this.state = 'over';
+    this.state = 'over';this.projectiles.length=0;
     this.restartAt = now + MATCH.restartMs;
     this.votes.clear();
     const board = this.sorted();
@@ -763,7 +801,7 @@ export class GameRoom {
     this.matchEndsAt = now + this.rules.timeLimitMs;
     this.packs.forEach((pk) => { pk.active = true; });
     this.teamKills = [0, 0];this.round=1;this.roundAt=0;this.flight=null;this.flags=null;this.map.broken?.clear();this.breakHealth.clear();
-    this.grenades.length = 0;
+    this.grenades.length = 0;this.projectiles.length=0;
     for (const p of this.players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; p.boostUntil = 0; }
     for (const p of this.players.values()) this.respawn(p, now);
     this.io.to(this.channel).emit('match', { s: 'playing', tl: this.rules.timeLimitMs, map: this.map.id });
@@ -803,7 +841,7 @@ export class GameRoom {
         yaw: r3(s.yaw), pitch: r3(s.pitch),
         hp: Math.ceil(p.hp), a: p.alive ? 1 : 0, g: s.onGround ? 1 : 0,
         sq: p.seq, pr: now < p.protectedUntil ? 1 : 0,
-        w: WEAPON_ORDER.indexOf(p.weapon.id), weaponKey:p.weapon.key||null,lift:!!p.lift, drop:s.drop?1:0, plane:s.plane?1:0, armor:p.armor||0, unlocked:p.unlocked??15, armed:!this.gear||!!p.inventory?.guns[p.weapon.id], vehicle:s.vehicle||null, down:p.downed?1:0, swim:s.swim?1:0, climb:s.climb?1:0,
+        w: WEAPON_ORDER.indexOf(p.weapon.id), weaponKey:p.weapon.key||null,reload:now<p.reloadingUntil?1:0,lift:!!p.lift, drop:s.drop?1:0, plane:s.plane?1:0, armor:p.armor||0, unlocked:p.unlocked??15, armed:!this.gear||!!p.inventory?.guns[p.weapon.id], vehicle:s.vehicle||null, down:p.downed?1:0, swim:s.swim?1:0, climb:s.climb?1:0,
         c: s.stance, sl: r2(s.slide), sd: r2(s.slideCd), sx: r2(s.sx), sz: r2(s.sz), tm: p.team,
     };
   }
@@ -846,7 +884,7 @@ export class GameRoom {
       // Static nearby loot need not be transmitted at the player-motion rate.
       let items;
       if(now>=(h.nextLootSnapshotAt||0)){h.nextLootSnapshotAt=now+150;items=this.gear.nearby(h).map(({contents,...o})=>o);}
-      this.io.to(h.socketId).volatile.emit('snap', { ...base, gr, p: near, ...(items?{items}:{}), vehicles:this.transport.nearby(h) });
+      this.io.to(h.socketId).volatile.emit('snap', { ...base, gr, projectiles:this.projectiles.filter(b=>Math.hypot(b.o[0]-hx,b.o[2]-hz)<150).slice(0,128).map(b=>[b.id,...(b.prev||b.o).map(r2),...b.o.map(r2)]), p: near, ...(items?{items}:{}), vehicles:this.transport.nearby(h) });
     }
   }
 }

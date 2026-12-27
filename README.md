@@ -229,9 +229,7 @@ footsteps complement the existing camera, quality and communication controls.
 ### Limitations
 The game remains a browser-based original procedural 3D game, not an AAA asset
 pack. Several gun silhouettes share family rigs. Animations, melee, zombie
-navigation, lift movement, cover destruction and replay are simplified. Shots
-remain server-authoritative hitscan with spread/range falloff rather than true
-time-of-flight projectiles. No real-money purchases, commercial assets, advanced
+navigation, lift movement, cover destruction and replay are simplified. Arena shots use server-authoritative hitscan. Revision 4 BR uses server-simulated time-of-flight projectiles. No real-money purchases, commercial assets, advanced
 anti-cheat detection service, full tournament brackets, or player-operated
 training vehicles outside BR. No human-load/production or cross-device mobile
 certification. Existing account storage and client/server deployment requirements
@@ -260,3 +258,14 @@ Run `npm test` to include the world-rebuild suite (including a deterministic
 procedural browser game, not a mocap or AAA art asset pipeline. Real 50-human
 production load, all device GPUs, and prolonged live matches are not certified.
 Both the client and backend must deploy revision 3; stale builds are rejected.
+
+### Operation Apex — gameplay and customization (protocol revision 4)
+Apply this patch after world rebuild revision 3. Deploy both client and server.
+- BR loot now includes four attachment slots (optic, handling, stability, reload). Equip from K inventory; remove or drop them freely. They never come from the lobby loadout. Equipment modifies fictional in-game handling/reload stats; the server validates ownership and weight.
+- BR projectile simulation uses swept segments, travel time, game gravity and range falloff. Solid walls block shots; only a destroyed glass panel admits one reduced-damage continuation. Arena hit detection stays unchanged.
+- 107 weapon finishes, 57 uniform color/pattern variations, 17 parachute colors, 17 backpack colors, 16 vehicle paint options, 5 hair styles, 3 face shapes, 4 accessories, and optional cosmetic companions. Search the locker catalog. New choices are free; existing earned skins retain their requirements.
+- Procedural movement, reload and emote animation updates. Avatar movement is driven by authoritative velocity; reload and climb state are replicated. Controller support uses standard browser gamepad mapping (sticks, trigger aim/fire, A jump, B crouch, X reload, Y interact, L3 sprint, shoulders weapons 1/2, View map). Click Deploy to activate the game first. Touch and keyboard are still supported.
+- Distance/stereo footsteps, sustained-FPS adaptive render scale, and bots choosing nearby occluded cover when reloading or hurt.
+- Friends can exchange messages or share room codes within the social panel. Stored daily objectives reset at UTC midnight and award XP once when achieved. The mailbox retains at most 40 recent entries per account.
+- Tests include server-side projectile/attachment ownership, glass vs walls, validated cosmetics, friend-only messages, invitation payloads and one-time daily XP. Existing tests cover world generation, 50-bot simulation, movement and rooms.
+- Still procedural Three.js WebGL, not motion capture, photorealistic GLB actors or WebGPU; no production-scale regional cluster, full-match replay, persistent party matchmaking or elimination bracket system. Gamepad mapping is implemented but hardware-specific testing remains necessary.

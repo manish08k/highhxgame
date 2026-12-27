@@ -115,7 +115,7 @@ export class Bot {
       this.target = t;
     }
     let f = 0, b = 0, l = 0, r = 0, s = 0, j = 0;
-    let wantYaw = this.yaw, wantPitch = 0;
+    let wantYaw = this.yaw, wantPitch = 0, crouch=0;
     const t = room.gear&&!p.unlocked?null:this.target;
 
     if(room.variant==='zombie'&&t){
@@ -131,7 +131,20 @@ export class Bot {
       if (this.strafe > 0) r = 1; else l = 1;
       const range = Math.min(this.sight, p.weapon.pellets > 1 ? 22 : 45);
       if (dist > range * 0.55) f = 1; else if (dist < 6) b = 1;
-      if (Math.abs(angDiff(wantYaw, this.yaw)) < 0.09 && dist <= range) {
+      // While reloading or injured, seek a nearby reachable point hidden by level geometry.
+      if(room.gear&&(now<p.reloadingUntil||p.hp<35)&&dist>5&&st.onGround){
+        if(now>=(this.coverCheck||0)){
+          this.coverCheck=now+800;this.cover=null;let best=Infinity;
+          for(const distance of [3,6,9])for(let k=0;k<8;k++){
+            const a=wantYaw+k*Math.PI/4,x=st.x-Math.sin(a)*distance,z=st.z-Math.cos(a)*distance,y=groundAt(room.map,x,z);
+            if(y<1||Math.abs(y-st.y)>2||room.zone?.active&&!room.zone.contains(x,z))continue;
+            if(rayWorld(room.map,st.x,st.y+.8,st.z,(x-st.x)/distance,0,(z-st.z)/distance,distance)<distance-.1)continue;
+            if(!hasLineOfSight(room.map,x,y,z,t.state.x,t.state.y,t.state.z)&&distance<best){best=distance;this.cover={x,z};}
+          }
+        }
+        if(this.cover){const dx=this.cover.x-st.x,dz=this.cover.z-st.z;wantYaw=Math.atan2(-dx,-dz);f=Math.hypot(dx,dz)>1?1:0;b=l=r=0;s=f;crouch=f?0:1;}
+      }else this.cover=null;
+      if (!this.cover && Math.abs(angDiff(wantYaw, this.yaw)) < 0.09 && dist <= range) {
         if (now >= this.burstEnd) { this.nextBurst = now + rnd(250, 700); this.burstEnd = this.nextBurst + rnd(400, 900); }
         if (now >= this.nextBurst && now < this.burstEnd) {
           room.handleShoot(p, { yaw: this.yaw + (Math.random() - 0.5) * this.err, pitch: this.pitch + (Math.random() - 0.5) * this.err, t: now - 120, ads: false });
@@ -174,6 +187,6 @@ export class Bot {
 
     this.yaw += clamp(angDiff(wantYaw, this.yaw), -6 * DT, 6 * DT);this.yaw=Math.atan2(Math.sin(this.yaw),Math.cos(this.yaw));
     this.pitch += clamp(wantPitch - this.pitch, -4 * DT, 4 * DT);
-    p.queue.push({ seq: ++this.seq, f, b, l, r, j, s, c: 0, z: 0, yaw: this.yaw, pitch: clamp(this.pitch, -1.5, 1.5) });
+    p.queue.push({ seq: ++this.seq, f, b, l, r, j, s, c: crouch, z: 0, yaw: this.yaw, pitch: clamp(this.pitch, -1.5, 1.5) });
   }
 }

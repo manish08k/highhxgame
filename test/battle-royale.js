@@ -32,11 +32,11 @@ check('late joins spectate, and an active full room cannot evict living bots',()
 check('50-player room starts and server snapshots include BR data',()=>{const r=room({bots:49});const p=r.addPlayer('a','Alpha');assert.equal(r.players.size,50);r.beginBR(now);assert.equal(r.aliveCount(),50);assert.ok(p.state.drop);r.snapshot(now);const s=events.filter(e=>e.name==='snap'&&e.channel==='a').at(-1).data;assert.equal(s.al,50);assert.equal(s.z.length,10);assert.equal(typeof s.lo,'number');assert.ok(s.p.some(row=>row.i===p.id&&row.drop===1));const start=performance.now();for(let i=0;i<180;i++){r.tick(now+i*1000/60);}console.log('    180 simulated ticks (50 participants): '+(performance.now()-start).toFixed(1)+' ms');r.stop();});
 check('zone damages and eliminates without automatic respawn',()=>{const r=room({maxPlayers:4});const a=r.addPlayer('a','Alpha'),b=r.addPlayer('b','Beta');r.beginBR(now);a.state=createState(990,10,990);a.hp=.001;r.zone.r=1;r.zone.cx=0;r.zone.cz=0;r.tick(now+10);assert.equal(a.alive,false);assert.equal(a.respawnAt,0);assert.equal(r.state,'over');r.stop();});
 check('cosmetic catalog validates unique IDs and legacy or hostile inputs',()=>{
-  assert.equal(GUN_SKINS.length,11);assert.equal(OUTFITS.length,9);assert.equal(HEADWEAR.length,6);assert.equal(BACKPACKS.length,5);assert.equal(CHUTES.length,5);
+  assert.ok(GUN_SKINS.length>=100);assert.ok(OUTFITS.length>=50);assert.equal(HEADWEAR.length,7);assert.equal(BACKPACKS.length,17);assert.equal(CHUTES.length,17);
   for(const list of [GUN_SKINS,OUTFITS,BACKPACKS,CHUTES])assert.equal(new Set(list.map(a=>a.id)).size,list.length);
   const old=normalizeCosmetics({c:3,h:2});assert.equal(old.c,3);assert.equal(old.h,2);assert.equal(old.outfit,'ranger');assert.ok(WEAPON_ORDER.every(w=>old.guns[w]==='field'));
   const invalid=normalizeCosmetics({c:Infinity,h:-4,outfit:'<bad>',guns:{ar:'ember',smg:'bogus',extra:'gold'},chute:{id:'night'},backpack:'rescue'});
-  assert.deepEqual(invalid,{c:0,h:0,body:'field',tone:'warm',outfit:'ranger',guns:{ar:'ember',smg:'field',sg:'field',sn:'field'},chute:'sand',backpack:'rescue',pet:'none',vehiclePaint:'field'});
+  assert.deepEqual(invalid,{c:0,h:0,body:'field',tone:'warm',outfit:'ranger',guns:{ar:'ember',smg:'field',sg:'field',sn:'field'},hair:'crop',face:'standard',accessory:'none',chute:'sand',backpack:'rescue',pet:'none',vehiclePaint:'field'});
   assert.deepEqual(normalizeCosmetics(null),normalizeCosmetics([]));
 });
 check('cosmetics do not change movement, armor, health or weapon stats',()=>{

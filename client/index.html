@@ -45,7 +45,7 @@
           <div class="hq-stage-top"><div class="hq-eyebrow">YOUR OPERATOR</div><h1 id="stageOutfit">Ranger</h1><span id="stageWeapon">VX-7 Assault Rifle</span></div>
           <div id="stageError" class="hidden">3D preview unavailable. You can still play.</div>
           <div class="hq-stage-bottom">
-            <div class="hq-stage-emotes"><button data-gesture="salute">Salute</button><button data-gesture="wave">Wave</button><button data-gesture="victory">Victory</button></div>
+            <div class="hq-stage-emotes"><button data-gesture="salute">Salute</button><button data-gesture="wave">Wave</button><button data-gesture="victory">Victory</button><button data-gesture="dance">Dance</button><button data-gesture="cheer">Cheer</button></div>
             <div class="hq-stage-select"><label for="stageWeaponSelect">DISPLAY WEAPON</label><select id="stageWeaponSelect"></select><small>Drag character to rotate</small></div>
             <div class="hq-presets"><label for="presetSlot">SAVED LOADOUT</label><div class="row"><select id="presetSlot"><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option></select><button id="presetSave">Save</button><button id="presetLoad">Load</button></div><small id="presetStatus"></small></div>
           </div>
@@ -130,7 +130,7 @@
     </div>
   </div>
 </section>
-<section id="hqSocial" class="overlay hidden"><div class="card wide hq-dialog"><header><h2>Friends &amp; clans</h2><button class="btn ghost" data-close-hq="hqSocial">CLOSE</button></header><div id="socialContent"></div><div class="row"><input id="socialName" maxlength="24" placeholder="Player username or clan name"><select id="socialAction"><option value="friendRequest">Send friend request</option><option value="friendAccept">Accept friend</option><option value="friendRemove">Remove / cancel</option><option value="clanCreate">Create clan</option><option value="clanJoin">Join by founder name</option><option value="clanLeave">Leave clan</option></select><button id="socialApply" class="btn">APPLY</button></div><small id="socialStatus"></small></div></section>
+<section id="hqSocial" class="overlay hidden"><div class="card wide hq-dialog"><header><h2>Friends &amp; clans</h2><button class="btn ghost" data-close-hq="hqSocial">CLOSE</button></header><div id="socialContent"></div><div class="row"><input id="socialName" maxlength="24" placeholder="Player username or clan name"><select id="socialAction"><option value="friendRequest">Send friend request</option><option value="friendAccept">Accept friend</option><option value="friendRemove">Remove / cancel</option><option value="clanCreate">Create clan</option><option value="clanJoin">Join by founder name</option><option value="clanLeave">Leave clan</option><option value="message">Private message</option><option value="invite">Invite to room</option></select><button id="socialApply" class="btn">APPLY</button></div><input id="socialExtra" maxlength="160" placeholder="Message or 5-letter room code" hidden><small id="socialStatus"></small></div></section>
 <section id="hqMissions" class="overlay hidden"><div class="card wide hq-dialog"><header><h2>Progression &amp; missions</h2><button class="btn ghost" data-close-hq="hqMissions">CLOSE</button></header><div id="missionContent"></div></div></section>
 <section id="hqSettings" class="overlay hidden">
   <div class="card hq-dialog"><header><h2>Settings</h2><button class="btn ghost" data-close-hq="hqSettings">CLOSE</button></header>

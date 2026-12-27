@@ -133,7 +133,7 @@ export class ViewModel {
       part(g, cyl(0.036, 0.03), glass, 0, 0.09, -0.32, Math.PI / 2);
       part(g, box(0.02, 0.03, 0.02), metal, 0, 0.055, -0.06);              // mounts
       part(g, box(0.02, 0.03, 0.02), metal, 0, 0.055, -0.22);
-      part(g, cyl(0.008, 0.07), metal, 0.055, 0.0, 0.0, 0, 0, Math.PI / 2); // bolt handle
+      m.bolt=part(g, cyl(0.008, 0.07), metal, 0.055, 0.0, 0.0, 0, 0, Math.PI / 2); // bolt handle
       hands(g, -0.42);
       this.models.sn = m;
     }
@@ -168,6 +168,13 @@ export class ViewModel {
         if(!paints[role])paints[role]=src.clone();
         o.material=paints[role];o.userData.paintRole=role;
       });
+      m.mods={
+        optic:part(g,box(.048,.035,.10),silver,0,.115,-.09),
+        handling:part(g,box(.038,.072,.05),dark,0,-.08,-.30),
+        stability:part(g,box(.052,.030,.075),silver,0,.012,m.muzzle.position.z+.05),
+        reload:part(g,box(.045,.022,.055),silver,0,-.161,-.04)
+      };
+      for(const [slot,mod] of Object.entries(m.mods)){mod.visible=false;mod.name='attachment-'+slot;}
       m.paints=paints;m.group.visible=false;this.gun.add(m.group);
     }
   }
@@ -197,6 +204,7 @@ export class ViewModel {
     this.draw = 0;this.inspectT=0;
   }
 
+  setAttachments(a={}){if(!this.cur)return;for(const [slot,m] of Object.entries(this.cur.mods))m.visible=!!a?.[slot];}
   resize(aspect) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
   drawIn() { this.draw = 0; this.kick = 0; }
   inspect(){this.inspectT=2.1;}
@@ -243,7 +251,15 @@ export class ViewModel {
     );
     if(p.ads||p.sprint||p.reloading)this.inspectT=0;
     if(this.inspectT>0){this.inspectT=Math.max(0,this.inspectT-dt);const a=Math.sin(Math.PI*this.inspectT/2.1);this.gun.rotation.y-=a*1.1;this.gun.rotation.z+=a*.32;this.gun.position.x-=a*.13;this.gun.position.y+=a*.055;}
-    if (this.cur.mag) this.cur.mag.position.y = (this.cur.mag.userData.y0 ??= this.cur.mag.position.y) - this.reloadK * 0.1;
+    const t=p.reloading?clamp(p.reloadT,0,1):0,m=this.cur,id=Object.keys(this.models).find(id=>this.models[id]===m);
+    const pulse=(start,end)=>t>start&&t<end?Math.sin(Math.PI*(t-start)/(end-start)):0;
+    if(m.mag){const rest=m.mag.userData.rest||=(m.mag.position.clone());m.mag.position.copy(rest);
+      if(id==='sg'){m.mag.position.z+=.11*(pulse(.05,.28)+pulse(.68,.98));this.gun.rotation.z+=.22*pulse(.22,.7);}
+      else if(id==='sn'){m.mag.position.y-=.07*pulse(.18,.67);}
+      else {m.mag.position.y-=(id==='ar'?.18:.23)*pulse(.12,.82);m.mag.position.x-=.045*pulse(.18,.65);}
+    }
+    if(m.bolt){const base=m.bolt.userData.rest||=m.bolt.position.clone();m.bolt.position.z=base.z+.11*pulse(.68,.98);}
+
 
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.flash.visible = false; }
   }

@@ -1,5 +1,5 @@
 import {nearbyBoxes,rayWorld} from '../../shared/maps.js';
-import { ARSENAL, AMMO_NAMES, LOOT_NAMES, VEHICLES, blankInventory, capacity, weight, lootName, weaponFor } from '../../shared/expansion.js';
+import { ARSENAL, ATTACHMENTS, AMMO_NAMES, LOOT_NAMES, VEHICLES, blankInventory, capacity, weight, lootName, weaponFor } from '../../shared/expansion.js';
 const $=id=>document.getElementById(id);
 const d=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export class BattleGear {
@@ -42,8 +42,9 @@ export class BattleGear {
     for(const o of this.nearby())row(n,lootName(o)+(o.count>1?' ×'+o.count:''),[['Pick up',()=>this.action('pickup',{id:o.id})]]);
     if(!n.children.length)n.textContent='No items within reach.';
     for(const [family,key] of Object.entries(i.guns))row(b,ARSENAL[key]?.name||family,[['Drop',()=>this.action('drop',{kind:'gun',key:family})]]);
+    for(const [family,slots] of Object.entries(i.attachments||{}))for(const [slot,kind] of Object.entries(slots))row(b,family.toUpperCase()+' · '+LOOT_NAMES[kind],[['Remove',()=>this.action('detach',{key:family,slot})]]);
     for(const [key,count] of Object.entries(i.ammo))if(count)row(b,AMMO_NAMES[key]+' ×'+count,[['Drop 30',()=>this.action('drop',{kind:'ammo',key})]]);
-    for(const kind of Object.keys(LOOT_NAMES))if(i[kind])row(b,LOOT_NAMES[kind]+' ×'+i[kind],[...(['med','armor','scope'].includes(kind)?[['Use',()=>this.action('use',{kind})]]:[]),...(kind!=='pack'?[['Drop',()=>this.action('drop',{kind})]]:[])]);
+    for(const kind of Object.keys(LOOT_NAMES))if(i[kind])row(b,LOOT_NAMES[kind]+' ×'+i[kind],[...((['med','armor'].includes(kind)||Object.hasOwn(ATTACHMENTS,kind))?[['Use',()=>this.action('use',{kind})]]:[]),...(kind!=='pack'?[['Drop',()=>this.action('drop',{kind})]]:[])]);
     if(!b.children.length)b.textContent='Empty — find equipment in buildings.';
   }
   hud(){

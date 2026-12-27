@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scrypt = promisify(crypto.scrypt);
+const day=()=>new Date().toISOString().slice(0,10);
+const DAILY=[{field:'matches',name:'Daily deployments',target:3,reward:100},{field:'kills',name:'Daily eliminations',target:5,reward:100},{field:'wins',name:'Daily victory',target:1,reward:150}];
 const NAME_RE = /^[A-Za-z0-9_-]{3,16}$/;
 
 export class HttpError extends Error {
@@ -81,9 +83,10 @@ export class Accounts {
   }
   withWrite(fn){const p=this.writeTail.then(fn,fn);this.writeTail=p.catch(()=>{});return p;}
   profile(u) { const s=u.stats||{},xp=s.xp||0,rp=Math.max(0,s.rp||0);const level=1+Math.floor(xp/300),rank=['Recruit','Bronze','Silver','Gold','Platinum','Diamond','Vanguard'][Math.min(6,Math.floor(rp/120))];
-    return { name:u.name,region:u.region||null,stats:s,level,rank,xp,rp,season:{name:'Vanguard · Season 1',xp:s.seasonXP||0,rewards:[{name:'Vanguard recruit emblem',xp:100},{name:'Vanguard Circuit weapon skin',xp:600},{name:'Season Vanguard outfit',xp:1500},{name:'Island Legend title',xp:3500}].map(t=>({...t,earned:(s.seasonXP||0)>=t.xp}))},social:u.social||{friends:[],incoming:[],outgoing:[],clan:null},missions:[{name:'First deployment',value:s.matches||0,target:1},{name:'Sharpshooter',value:s.headshots||0,target:10},{name:'Survivor',value:s.wins||0,target:3},{name:'Veteran',value:s.matches||0,target:20},{name:'Elite operator',value:s.kills||0,target:100}] };
+    const daily=u.daily?.date===day()?u.daily:{date:day(),counts:{},claimed:[]};
+    return { daily:DAILY.map(m=>({...m,value:daily.counts[m.field]||0,earned:daily.claimed.includes(m.field)})),dailyDate:daily.date,name:u.name,region:u.region||null,stats:s,level,rank,xp,rp,season:{name:'Vanguard · Season 1',xp:s.seasonXP||0,rewards:[{name:'Vanguard recruit emblem',xp:100},{name:'Vanguard Circuit weapon skin',xp:600},{name:'Season Vanguard outfit',xp:1500},{name:'Island Legend title',xp:3500}].map(t=>({...t,earned:(s.seasonXP||0)>=t.xp}))},social:u.social||{friends:[],incoming:[],outgoing:[],clan:null},missions:[{name:'First deployment',value:s.matches||0,target:1},{name:'Sharpshooter',value:s.headshots||0,target:10},{name:'Survivor',value:s.wins||0,target:3},{name:'Veteran',value:s.matches||0,target:20},{name:'Elite operator',value:s.kills||0,target:100}] };
   }
-  async socialAction(user,action,name){
+  async socialAction(user,action,name,extra){
     const clean=String(name||'').trim();return this.withWrite(async()=>{
       const u=await this.store.get(user.lower);if(!u)throw new HttpError(401,'Not signed in');
       const social=x=>x.social||(x.social={friends:[],incoming:[],outgoing:[],clan:null});const a=social(u),lower=clean.toLowerCase();
@@ -97,6 +100,14 @@ export class Accounts {
         else {
           if(action==='friendRequest'){if(a.friends.includes(lower)||a.outgoing.includes(lower))return this.profile(u);if(a.incoming.includes(lower))throw new HttpError(400,'Accept their request instead');add(a.outgoing,lower);add(b.incoming,u.lower);}
           else if(action==='friendAccept'){if(!a.incoming.includes(lower)||!b.outgoing.includes(u.lower))throw new HttpError(400,'No pending request');remove(a.incoming,lower);remove(b.outgoing,u.lower);add(a.friends,lower);add(b.friends,u.lower);}
+          else if(action==='message'||action==='invite'){
+            if(!a.friends.includes(lower)||!b.friends.includes(u.lower))throw new HttpError(403,'Friends only');
+            const value=typeof extra==='string'?extra.trim():'';
+            if(action==='invite'&&!/^[A-Z0-9]{5}$/.test(value.toUpperCase()))throw new HttpError(400,'Enter a current five-character room code');
+            if(action==='message'&&(!value||value.length>160))throw new HttpError(400,'Message must contain 1–160 characters');
+            const entry={from:u.name,to:q.name,kind:action,text:action==='invite'?value.toUpperCase():value,t:Date.now()};
+            for(const x of [a,b]){x.mail||=[];x.mail.push(entry);x.mail=x.mail.slice(-40);}
+          }
           else if(action==='friendRemove'){remove(a.friends,lower);remove(b.friends,u.lower);remove(a.outgoing,lower);remove(b.incoming,u.lower);remove(a.incoming,lower);remove(b.outgoing,u.lower);}
           else throw new HttpError(400,'Invalid action');
           await this.store.put(q);
@@ -111,6 +122,7 @@ export class Accounts {
   bump(lower, field, n = 1) {
     const p = this.pending.get(lower) || {};
     p[field] = (p[field] || 0) + n;
+    if(DAILY.some(m=>m.field===field)){const k='daily:'+day()+':'+field;p[k]=(p[k]||0)+n;}
     this.pending.set(lower, p);
   }
   async flush() {
@@ -121,10 +133,13 @@ export class Accounts {
     try {
       for (const [lower, delta] of entries) {
         try {
-          await this.withWrite(async()=>{const u=await this.store.get(lower);if(!u)return;for(const [k,v] of Object.entries(delta))u.stats[k]=Math.max(0,(u.stats[k]||0)+v);await this.store.put(u);});
+          await this.withWrite(async()=>{const u=await this.store.get(lower);if(!u)return;for(const [k,v] of Object.entries(delta))if(!k.startsWith('daily:'))u.stats[k]=Math.max(0,(u.stats[k]||0)+v);
+          const today=day();if(u.daily?.date!==today)u.daily={date:today,counts:{},claimed:[]};
+          for(const m of DAILY){const n=delta['daily:'+today+':'+m.field]||0;u.daily.counts[m.field]=(u.daily.counts[m.field]||0)+n;if(u.daily.counts[m.field]>=m.target&&!u.daily.claimed.includes(m.field)){u.daily.claimed.push(m.field);u.stats.xp=(u.stats.xp||0)+m.reward;u.stats.seasonXP=(u.stats.seasonXP||0)+m.reward;}}
+          await this.store.put(u);});
         } catch (e) {
           console.error('[accounts] stats save failed:', e.message);
-          for (const [k, v] of Object.entries(delta)) this.bump(lower, k, v); // retry next flush
+          const p=this.pending.get(lower)||{};for(const [k,v] of Object.entries(delta))p[k]=(p[k]||0)+v;this.pending.set(lower,p); // retry next flush
         }
       }
     } finally { this.flushing = false; }

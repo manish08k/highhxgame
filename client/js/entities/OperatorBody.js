@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COMPLEXIONS } from '../../shared/cosmetics.js';
+import { COMPLEXIONS, HAIRS } from '../../shared/cosmetics.js';
 import { beveledBox, material, patternTexture } from '../world/MaterialKit.js';
 
 const geometries=new Map(), UP=new THREE.Vector3(0,1,0), temp=new THREE.Vector3();
@@ -36,7 +36,7 @@ const mt=(color,other={})=>new THREE.MeshStandardMaterial({color,roughness:.83,.
 export function buildOperatorBody(root,look,style,packStyle,color){
   const uniform=material(style.cloth,style.pattern==='fracture'?'textile':style.pattern==='camo'?'softcamo':style.pattern,{roughness:.96});
   const fabric=material(style.vest,'brushed',{roughness:.94});
-  const plate=mt(style.plate),trim=mt(style.accent,{roughness:.65}),dark=mt(0x30383b),boot=material(0x303539,'brushed',{roughness:.9}),skin=mt(COMPLEXIONS.find(t=>t.id===look.tone)?.color||0xc29170,{roughness:.85}),hair=mt(0x3c332b);
+  const plate=mt(style.plate),trim=mt(style.accent,{roughness:.65}),dark=mt(0x30383b),boot=material(0x303539,'brushed',{roughness:.9}),skin=mt(COMPLEXIONS.find(t=>t.id===look.tone)?.color||0xc29170,{roughness:.85}),hair=mt(HAIRS.find(h=>h.id===look.hair)?.color||0x3c332b);
   const pack=material(packStyle.color,'brushed',{roughness:.81}),metal=mt(0x77818a,{metalness:.25,roughness:.5}),badge=mt(color);
   const upper=new THREE.Group();root.add(upper);
   // Single integrated jacket, hips, armour and belt follow the natural body silhouette.
@@ -73,7 +73,8 @@ export function buildOperatorBody(root,look,style,packStyle,color){
   }
   // Neck and human-scale head with attached features, not disconnected primitives.
   egg(upper,skin,0,1.57,0,.108,.155,.104);
-  mesh(upper,loft('head',[[1.574,.015,.02,-.014],[1.59,.053,.061,-.012],[1.622,.079,.079,-.012],[1.68,.092,.089],[1.73,.091,.082],[1.78,.071,.065],[1.8,.006,.006]]),skin);
+  const jaw=look.face==='angular'?.066:look.face==='round'?.081:.053;
+  mesh(upper,loft('head-'+look.face,[[1.574,.015,.02,-.014],[1.59,jaw,.061,-.012],[1.622,.079,.079,-.012],[1.68,.092,.089],[1.73,.091,.082],[1.78,.071,.065],[1.8,.006,.006]]),skin);
   for(const side of [-1,1])egg(upper,skin,side*.092,1.668,.002,.036,.055,.032);
   egg(upper,skin,0,1.659,-.092,.035,.058,.043);
   egg(upper,skin,0,1.642,-.103,.046,.022,.025);
@@ -104,6 +105,11 @@ export function buildOperatorBody(root,look,style,packStyle,color){
   }else if(hat===5){
     egg(upper,hair,0,1.765,.015,.176,.09,.17);
     egg(upper,fabric,0,1.624,-.021,.193,.115,.166);
+  }else if(hat===6){
+    egg(upper,hair,0,1.771,.021,.185,.095,.175);
+    if(look.hair==='sweep'){const fringe=egg(upper,hair,-.03,1.77,-.049,.14,.071,.093);fringe.rotation.z=-.35;}
+    if(look.hair==='curl')for(let j=0;j<10;j++){const a=j*Math.PI*2/10;egg(upper,hair,Math.cos(a)*.065,1.788,Math.sin(a)*.059,.067,.066,.067);}
+    if(look.hair==='tied'){egg(upper,hair,0,1.724,.106,.099,.11,.10);egg(upper,hair,0,1.66,.12,.068,.15,.068);}
   }else{
     mesh(upper,loft('helmet',[[1.695,.105,.115,.012],[1.73,.113,.118,.012],[1.78,.116,.105,.01],[1.815,.078,.075,.01],[1.842,.025,.025,.01],[1.845,.003,.003]]),plate);
     for(const side of [-1,1]){panel(upper,dark,side*.104,1.698,0,.032,.09,.104);panel(upper,metal,side*.115,1.722,.012,.012,.034,.045);}
@@ -111,6 +117,9 @@ export function buildOperatorBody(root,look,style,packStyle,color){
     // Helmet has an open face rather than a blocky mask.
     for(const side of [-1,1])panel(upper,dark,side*.083,1.635,-.015,.015,.113,.025).rotation.z=side*.25;
   }
+  if(look.accessory==='glasses'){for(const side of [-1,1]){egg(upper,mt(0x956a32,{roughness:.3,metalness:.3}),side*.043,1.69,-.091,.074,.041,.025);panel(upper,dark,side*.077,1.695,-.055,.018,.013,.08);}panel(upper,dark,0,1.698,-.102,.025,.009,.009);}
+  if(look.accessory==='scarf')mesh(upper,loft('scarf',[[1.52,.078,.08],[1.55,.093,.092],[1.60,.086,.082],[1.625,.064,.065]]),trim);
+  if(look.accessory==='earpiece'){egg(upper,dark,.101,1.665,0,.028,.054,.033);panel(upper,metal,.095,1.635,-.034,.009,.013,.078);}
   // Fitted, rounded backpack with padded sides, seams, zip and shoulder harness.
   mesh(upper,loft('pack-'+look.backpack,[[1.08,.02,.022,.247],[1.11,.145,.087,.237],[1.20,.173,.106,.257],[1.42,.18,.117,.27],[1.53,.15,.093,.248],[1.57,.023,.025,.23]]),pack);
   panel(upper,pack,0,1.255,.378,.266,.215,.071);
@@ -134,11 +143,15 @@ export function buildOperatorBody(root,look,style,packStyle,color){
 
 function segment(mesh,a,b){temp.subVectors(b,a);const len=temp.length();mesh.position.copy(a);mesh.scale.y=len;mesh.quaternion.setFromUnitVectors(UP,temp.normalize());}
 const A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3();
-export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=false,phase=0,stride=0,sprint=false}={}){
+export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=false,phase=0,stride=0,sprint=false,swim=false,climb=false}={}){
   const {arms}=model.userData;if(!arms)return;
   for(const arm of arms){
     const s=arm.side;A.set(s*.216,-.008,.018);
     if(drop){B.set(s*.31,.25,.02);C.set(s*.40,.48,.04);}
+    else if(climb){const q=Math.sin(phase+s*Math.PI/2);B.set(s*.25,.12+q*.15,-.10);C.set(s*.23,.33+q*.18,-.20);}
+    else if(swim){const q=phase+(s===1?Math.PI:0);B.set(s*.35,Math.sin(q)*.13,Math.cos(q)*.25);C.set(s*.27,Math.sin(q)*.21,Math.cos(q)*.50);}
+    else if(emote==='dance'){const q=Math.sin(time*7+s*Math.PI/2);B.set(s*.36,.05+q*.16,-.03);C.set(s*.43,.18+q*.20,-.09);}
+    else if(emote==='cheer'){B.set(s*.32,.09,0);C.set(s*.28,.27+Math.sin(time*10)*.10,-.1);}
     else if(emote==='wave'&&s===1){B.set(.34,.09,-.035);C.set(.39+Math.sin(time*8)*.09,.43,-.08);}
     else if(emote==='salute'&&s===1){B.set(.36,.14,-.10);C.set(.075,.28,-.12);}
     else if(emote==='victory'){B.set(s*.31,.23,0);C.set(s*.32,.48,-.02);}
@@ -153,12 +166,12 @@ export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=fals
 
 // Articulated gait: opposite foot phases, knees bend on recovery, boots counter-rotate.
 // The visual rig follows the existing authoritative capsule and stance.
-export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,drop=false,onGround=true,sprint=false,lean=0,reload=0,aimPitch=0,aimYaw=0,emote='',time=0,relaxed=false}={}){
+export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,drop=false,onGround=true,sprint=false,lean=0,reload=0,aimPitch=0,aimYaw=0,emote='',time=0,relaxed=false,moveX=0,moveZ=0,swim=false,climb=false}={}){
   const a=model.userData;
   const stride=Math.min(1,speed/(sprint?7:4.8)),walk=Math.sin(phase);
   const crouchHeight=.31*crouch;
   const running=onGround&&!drop&&!slide&&prone<.15;
-  const hipY=.92-crouchHeight-(running?.075*stride:0)+(running?.025*Math.cos(phase*2)*stride:0);
+  const hipY=.92-crouchHeight-(emote==='dance'?.055*(1+Math.sin(time*7)):0)-(running?.075*stride:0)+(running?.025*Math.cos(phase*2)*stride:0);
   for(let i=0;i<2;i++){
     const s=i===0?-1:1,cycle=phase+i*Math.PI,leg=a.legs[i],knee=a.knees[i],foot=a.feet[i];
     leg.scale.y=1;leg.position.y=hipY;
@@ -169,7 +182,7 @@ export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,dro
       const t=((cycle/(2*Math.PI))%1+1)%1,contact=sprint?.48:.62;
       const swing=t<contact?0:(t-contact)/(1-contact);
       const reach=(sprint?.48:.36)*stride*(1-.58*crouch);
-      const z=t<contact?-reach+2*reach*t/contact:reach*Math.cos(Math.PI*swing);
+      const z=(t<contact?-reach+2*reach*t/contact:reach*Math.cos(Math.PI*swing))*(moveZ>.25?-1:1)*(1-.65*Math.abs(moveX));
       const lift=t<contact?0:Math.sin(Math.PI*swing)*(sprint?.25:.16)*stride;
       const down=hipY-.135-lift;
       const l1=.42,l2=.36,d=Math.min(l1+l2-.002,Math.max(.09,Math.hypot(z,down)));
@@ -180,11 +193,12 @@ export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,dro
     if(!onGround&&!drop){hip=.32+s*.17;bend=-.82;}
     if(drop){hip=.24+s*.10;bend=-.34;}
     if(slide>0){hip=1.0+s*.10;bend=-.66;}
-    leg.rotation.set(hip,0,drop?s*.08:0);knee.rotation.x=bend;foot.rotation.x=Math.max(-.9,Math.min(.9,-hip-bend));
+    if(climb){hip=.25+Math.sin(cycle)*.45;bend=-.65;}if(swim){hip=Math.sin(cycle)*.42;bend=-.2;}if(emote==='dance'){hip=.13*Math.sin(time*7+i*Math.PI);bend=-.18;}
+    leg.rotation.set(hip,0,drop?s*.08:running?moveX*.25*Math.sin(cycle):0);knee.rotation.x=bend;foot.rotation.x=Math.max(-.9,Math.min(.9,-hip-bend));
   }
-  a.upper.rotation.set(lean,0,running?walk*.019*stride:0);
+  a.upper.rotation.set(lean+(swim?.35:0),0,emote==='dance'?Math.sin(time*7)*.12:running?(walk*.019+moveX*.065)*stride:0);
   // Keep the torso connected to the hip pivot when leaning.
   a.upper.position.set(running?walk*.014*stride:0,hipY-.92+.92*(1-Math.cos(lean)), -.92*Math.sin(lean));
   a.aim.rotation.set(drop?0:aimPitch+Math.PI/2*prone-.32*reload-(sprint?.18:0),drop?0:aimYaw,reload*.17);
-  poseArms(model,{drop,reload,emote,time,relaxed,phase,stride,sprint});
+  poseArms(model,{drop,reload,emote,time,relaxed,phase,stride,sprint,swim,climb});
 }
