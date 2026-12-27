@@ -84,6 +84,10 @@ export function buildOperatorBody(root,look,style,packStyle,color){
     panel(upper,hair,side*.039,1.710,-.083,.043,.009,.012).rotation.z=side*.12;
   }
   egg(upper,lip,0,1.620,-.090,.046,.010,.011);
+  // Sculpted cheek transitions and subtle nose/ear detail at close range.
+  for(const side of [-1,1]){egg(upper,skin,side*.06,1.644,-.061,.047,.055,.041);egg(upper,lip,side*.096,1.666,-.012,.012,.022,.011);}
+  for(const side of [-1,1])for(let j=0;j<3;j++){const fold=panel(upper,uniform,side*(.105+j*.022),1.12+j*.048,-.112,.063,.013,.015);fold.rotation.z=side*.24;}
+
   const hat=look.h|0;
   if(hat===1){ // patrol cap
     mesh(upper,loft('cap',[[1.733,.102,.10],[1.75,.107,.106],[1.78,.10,.105],[1.81,.078,.08],[1.82,.005,.004]]),fabric);

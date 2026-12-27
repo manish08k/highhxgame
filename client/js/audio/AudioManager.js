@@ -156,9 +156,9 @@ export class AudioManager {
     const out = this._out(0.4);
     this._tone(out, t, 200, 900, 0.35, 0.5, 'triangle');
   }
-  step() {
+  step(surface='grass') {
     if (!this.ctx) return;
-    this._noise(this._out(0.12), this.ctx.currentTime, 0.07, 'lowpass', 500, 150, 0.8);
+    this._noise(this._out(0.12), this.ctx.currentTime, 0.07, 'lowpass', surface==='road'?1300:500, 150, 0.8);
   }
   matchStart() {
     if (!this.ctx) return;

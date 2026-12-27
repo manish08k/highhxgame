@@ -13,11 +13,17 @@ export class BattleGear {
     return this.rows.filter(o=>d(st,o)<3.3&&Math.abs(st.y-o.y)<1.8).sort((a,b)=>d(st,a)-d(st,b));
   }
   action(action,data={}){this.g.net.interact({action,...data});}
+  fixture(){
+    const st=this.g.local.state,map=this.g.map;
+    const lift=map.lifts?.find(l=>d(st,l)<2.4&&(Math.abs(st.y-l.bottom)<2||Math.abs(st.y-l.top)<2));if(lift)return {action:'lift',id:lift.id,label:'Ride elevator'};
+    const door=map.colliders.find(v=>v.type==='door'&&!map.broken?.has(v.breakId)&&Math.hypot(st.x-(v.minX+v.maxX)/2,st.z-(v.minZ+v.maxZ)/2)<2&&Math.abs(st.y-v.minY)<1.5);return door?{action:'door',id:door.breakId,label:'Open door'}:null;
+  }
   interact(){
     const st=this.g.local.state;
     if(st.vehicle){this.action('vehicle');return;}
     const mate=this.players.find(p=>p.i!==this.g.me.id&&p.tm===this.g.team&&this.g.team>=0&&p.down&&d(p,st)<2.5&&Math.abs(p.y-st.y)<1.5);if(mate){this.action('revive',{id:mate.i});return;}
     const item=this.nearby()[0];if(item){this.action('pickup',{id:item.id});return;}
+    const fixture=this.fixture();if(fixture){this.action(fixture.action,{id:fixture.id});return;}
     const v=this.vehicles.find(v=>!v.driver&&d(v,st)<4&&Math.abs(v.y-st.y)<2);if(v)this.action('vehicle',{id:v.id});
   }
   toggle(value=!this.open){
@@ -43,7 +49,7 @@ export class BattleGear {
     const mate=this.players.find(p=>p.i!==g.me.id&&p.tm===g.team&&g.team>=0&&p.down&&d(p,st)<2.5);
     $('gearWeapon').textContent=i.guns[g.weaponId]?weaponFor(i,g.weaponId).name:'UNARMED';
     $('gearReserve').textContent=i.guns[g.weaponId]?' · '+(i.ammo[g.weaponId]||0)+' reserve':' · Find a weapon';
-    $('gearPrompt').textContent=g.downed?'DOWNED · Wait for a teammate':st.drop?'Steer to a building':st.vehicle?'F — Exit '+VEHICLES[st.vehicle].name+' · WASD drive':mate?'F — Revive teammate':near?'F — Pick up '+lootName(near):v?'F — Drive '+VEHICLES[v.kind].name:st.swim?'SWIMMING':st.climb?'W/S — CLIMB LADDER':'K — Open backpack';
+    $('gearPrompt').textContent=g.downed?'DOWNED · Wait for a teammate':st.plane?'SPACE — Jump from aircraft':st.drop?'Steer to a building':st.lift?'ELEVATOR IN TRANSIT':st.vehicle?'F — Exit '+VEHICLES[st.vehicle].name+' · WASD drive':mate?'F — Revive teammate':near?'F — Pick up '+lootName(near):this.fixture()?'F — '+this.fixture().label:v?'F — Drive '+VEHICLES[v.kind].name:st.swim?'SWIMMING':st.climb?'W/S — CLIMB LADDER':'K — Open backpack';
   }
   sync(data){this.inventory=data.inventory||blankInventory();if(this.open)this.draw();}
 }

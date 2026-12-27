@@ -85,7 +85,11 @@ export class Bot {
     let wantYaw = this.yaw, wantPitch = 0;
     const t = room.gear&&!p.unlocked?null:this.target;
 
-    if (t && !st.drop && !(room.zone?.active&&!room.zone.contains(st.x,st.z))) {
+    if(room.variant==='zombie'&&t){
+      const dx=t.state.x-st.x,dz=t.state.z-st.z,dist=Math.hypot(dx,dz);
+      wantYaw=Math.atan2(-dx,-dz);f=dist>1.5?1:0;s=1;
+      if(dist<2.1&&Math.abs(angDiff(wantYaw,st.yaw))<.25)room.melee(p,now);
+    }else if (t && !st.drop && !(room.zone?.active&&!room.zone.contains(st.x,st.z))) {
       const dx = t.state.x - st.x, dz = t.state.z - st.z, dist = Math.hypot(dx, dz);
       wantYaw = Math.atan2(-dx, -dz);
       const eye = eyeOf(st);
@@ -103,6 +107,7 @@ export class Bot {
     } else {
       const zz = room.zone;
       if (zz && zz.active && !zz.contains(st.x, st.z) && now > this.zoneCheck) { this.zoneCheck = now + 1500; this.pickWaypoint(now); }
+      if(room.variant==='ctf'&&room.flags?.length){const own=room.flags[p.team],enemy=room.flags[1-p.team],goal=enemy.carrier===p.id?own:own.dropped?own:enemy;this.wp=[goal.x,goal.z];this.wpUntil=now+1000;}
       if (!this.wp || now > this.wpUntil || Math.hypot(this.wp[0] - st.x, this.wp[1] - st.z) < 3) this.pickWaypoint(now);
       const dx = this.wp[0] - st.x, dz = this.wp[1] - st.z;
       wantYaw = Math.atan2(-dx, -dz);

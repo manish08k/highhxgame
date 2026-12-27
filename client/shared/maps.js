@@ -128,9 +128,10 @@ indexMap(island);
 export const groundAt=(map,x,z)=>map.heightAt?map.heightAt(x,z):0;
 export function nearbyBoxes(map,x,z,r=1) {
   if(!map.grid)return map.colliders;
+  const active=b=>!b.breakId||!map.broken?.has(b.breakId);
   const minX=Math.floor((x-r)/CELL),maxX=Math.floor((x+r)/CELL),minZ=Math.floor((z-r)/CELL),maxZ=Math.floor((z+r)/CELL);
-  if(minX===maxX&&minZ===maxZ)return map.grid.get(minX+':'+minZ)||[];
-  const out=new Set();for(let i=minX;i<=maxX;i++)for(let j=minZ;j<=maxZ;j++)for(const b of map.grid.get(i+':'+j)||[])out.add(b);return out;
+  if(minX===maxX&&minZ===maxZ)return (map.grid.get(minX+':'+minZ)||[]).filter(active);
+  const out=new Set();for(let i=minX;i<=maxX;i++)for(let j=minZ;j<=maxZ;j++)for(const b of map.grid.get(i+':'+j)||[])if(active(b))out.add(b);return out;
 }
 function rayBoxes(map,x,z,dx,dz,t) {
   if(!map.grid)return map.colliders;
@@ -143,6 +144,7 @@ export const MAPS = { yard, warehouse, island };
 export const MAP_IDS = Object.keys(MAPS);
 export const DEFAULT_MAP = yard;
 export const getMap = (id) => MAPS[id] || DEFAULT_MAP;
+export const matchMap=map=>map.big?{...map,broken:new Set()}:map;
 export const spawnYaw = (x, z) => Math.atan2(x, z); // face the arena centre
 
 // Nearest world hit (boxes + floor) along a ray, capped at maxT.

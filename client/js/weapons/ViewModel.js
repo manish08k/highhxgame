@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeGlowTexture } from '../world/Effects.js';
+import { ARSENAL_IDS } from '../../shared/expansion.js';
 import { WEAPONS } from '../../shared/weapons.js';
 import { gunSkin, normalizeCosmetics, outfit } from '../../shared/cosmetics.js';
 import { beveledBox, paintGun, patternTexture } from '../world/MaterialKit.js';
@@ -181,9 +182,14 @@ export class ViewModel {
     }
   }
 
-  setWeapon(id) {
+  setWeapon(id,key) {
     for (const [k, m] of Object.entries(this.models)) m.group.visible = k === id;
     this.cur = this.models[id];
+    // Distinct fictional variant silhouettes and trim using the existing optimized family rig.
+    const i=ARSENAL_IDS.indexOf(key),m=this.cur;
+    if(m.variantKey!==key){m.variantKey=key;if(m.variantDetail){m.group.remove(m.variantDetail);m.variantDetail.geometry.dispose();}
+      if(i>=0){const shape=new THREE.Mesh(beveledBox(.055+(i%3)*.012,.038+(i%2)*.019,.12+(i%5)*.025),m.paints.accent||m.paints.primary);shape.position.set(0,.065,-.12-(i%4)*.022);m.group.add(shape);m.variantDetail=shape;}else m.variantDetail=null;
+    }
     this.muzzle = this.cur.muzzle;
     this.muzzle.add(this.flash);
     this.flash.visible = false;

@@ -1,3 +1,4 @@
+import { vehiclePaint } from '../../client/shared/cosmetics.js';
 import { VEHICLES } from '../../client/shared/expansion.js';
 import { groundAt, nearbyBoxes } from '../../client/shared/maps.js';
 const close=(a,b,d=4)=>Math.hypot(a.x-b.x,a.z-b.z)<d;
@@ -11,7 +12,7 @@ export class BattleVehicles {
   enter(p,id){if(this.room.state!=='playing'||!p.alive||p.away||p.state.drop||p.downed)return false;
     if(p.vehicle)return this.exit(p);
     const v=this.items.get(Number(id));if(!v||v.driver||!close(p.state,v)||Math.abs(p.state.y-v.y)>2)return false;
-    p.vehicle=v.id;v.driver=p.id;Object.assign(p.state,{x:v.x,y:v.y,z:v.z,yaw:v.yaw,vehicle:v.kind,stance:0,slide:0,vx:0,vy:0,vz:0,onGround:true});p.queue.length=0;return true;}
+    p.vehicle=v.id;v.driver=p.id;v.paint=vehiclePaint(p.skin?.vehiclePaint).color;Object.assign(p.state,{x:v.x,y:v.y,z:v.z,yaw:v.yaw,vehicle:v.kind,stance:0,slide:0,vx:0,vy:0,vz:0,onGround:true});p.queue.length=0;return true;}
   exit(p,force=false){const v=this.items.get(p.vehicle);if(!v)return false;const map=this.room.map,st=p.state;
     let pos;for(const [dx,dz] of [[2.5,0],[-2.5,0],[0,2.5],[0,-2.5]]){const x=v.x+dx,z=v.z+dz,y=Math.max(0,groundAt(map,x,z));if(Math.abs(x)>map.half-1||Math.abs(z)>map.half-1)continue;if(![...nearbyBoxes(map,x,z,.5)].some(b=>x+.36>b.minX&&x-.36<b.maxX&&z+.36>b.minZ&&z-.36<b.maxZ&&y+1.8>b.minY&&y<b.maxY)){pos={x,y,z};break;}}
     if(!pos&&!force)return false;v.driver=null;p.vehicle=null;Object.assign(st,pos||{x:v.x,y:v.y,z:v.z},{vehicle:null,vx:0,vy:0,vz:0});p.queue.length=0;return true;

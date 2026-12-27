@@ -28,7 +28,7 @@ async function api(path, method = 'GET', body, auth) {
   return j;
 }
 function setProfile(p) {
-  profile = p;
+  profile = p; locker.seasonXP=p?.season?.xp||0;
   ui.showAccount(p);
   const u = $('username');
   u.readOnly = !!p;
@@ -53,9 +53,10 @@ async function auth(kind) {
   } catch (e) { ui.acctMsg(e.message); }
 }
 async function showTop() {
-  try { ui.showLeaderboard((await api('/api/leaderboard')).top); }
+  try { ui.showLeaderboard((await api('/api/leaderboard'+($('lbRegion').value?'?region='+encodeURIComponent($('lbRegion').value):''))).top); }
   catch (e) { ui.acctMsg(e.message);$('hqMessage').textContent=e.message; }
 }
+$('lbRegion').onchange=showTop;$('lbSetRegion').onclick=async()=>{if(!token||!$('lbRegion').value){$('hqMessage').textContent='Sign in and select a region first';return;}try{setProfile((await api('/api/region','POST',{region:$('lbRegion').value},token)).profile);await showTop();}catch(e){$('hqMessage').textContent=e.message;}};
 $('loginBtn').onclick = () => auth('login');
 $('regBtn').onclick = () => auth('register');
 $('accPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') auth('login'); });
@@ -105,10 +106,10 @@ function enterLobby(r) {
 }
 
 function syncMode() {
-  const br=$('modeSelect').value==='br';
+  const mode=$('modeSelect').value,br=['br','ranked'].includes(mode);
   $('optMap').value=br?'island':'yard';
   $('optSquad').disabled=!br; $('optMap').disabled=br;$('optKills').disabled=br;$('optTime').disabled=br;
-  $('optPlayers').value=br?'50':'16';$('optBots').value=br?'49':'0';
+  $('optPlayers').value=br?'50':mode==='clash'?'8':mode==='zombie'?'12':'16';$('optBots').value=br?'49':mode==='clash'?'7':mode==='zombie'?'8':mode==='training'?'4':['gun','sniper','ctf','tournament'].includes(mode)?'7':'0';
   $('optMap').querySelector('[value=island]').disabled=!br;
   for(const o of $('optPlayers').options)if(Number(o.value)>16)o.disabled=!br;
   for(const o of $('optBots').options)if(Number(o.value)>8)o.disabled=!br;
@@ -118,7 +119,7 @@ function syncMode() {
 function updateModeCard(){
   const mode=$('modeSelect').value,map=getMap($('optMap').value);
   $('modeCardMap').textContent=$('optMap').value==='random'?'ROTATING MAPS':map.name.toUpperCase();
-  $('modeDescription').textContent=mode==='br'?(['Solo','Duo','Squad'][[1,2,4].indexOf(Number($('optSquad').value))]||'Solo')+' · '+$('optPlayers').value+' combatants':mode==='tdm'?'Team combat · '+$('optPlayers').value+' players':'Free-for-all · '+$('optPlayers').value+' players';
+  $('modeDescription').textContent=['br','ranked'].includes(mode)?(['Solo','Duo','Squad'][[1,2,4].indexOf(Number($('optSquad').value))]||'Solo')+' · '+$('optPlayers').value+' combatants':mode==='tdm'?'Team combat · '+$('optPlayers').value+' players':({clash:'First to 4 rounds',gun:'8 weapon tiers',sniper:'Precision-only',ctf:'Capture 3 flags',zombie:'Survive 3 waves',training:'Practice with bots',tournament:'Three-match points series'}[mode]||'Free-for-all')+' · '+$('optPlayers').value+' players';
   const canvas=$('modeCanvas'),g=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   if(map.big){
     const im=g.createImageData(w,h),half=map.half;
@@ -158,7 +159,7 @@ $('profileNav').onclick=()=>$('hqAccount').classList.remove('hidden');
 $('settingsNav').onclick=()=>$('hqSettings').classList.remove('hidden');
 $('leaderNav').onclick=showTop;
 function socialView(){const e=$('socialContent');e.replaceChildren();if(!profile){e.textContent='Sign in through Profile to use friends and clans.';return;}const s=profile.social||{};for(const [label,value] of [['Friends',s.friends],['Requests received',s.incoming],['Requests sent',s.outgoing],['Clan',s.clan?[s.clan.name+' · '+s.clan.founder]:[]]]){const p=document.createElement('p');p.textContent=label+': '+(value?.join(', ')||'None');e.append(p);}}
-function missionView(){const e=$('missionContent');e.replaceChildren();if(!profile){e.textContent='Sign in to save your XP, rank and achievements.';return;}const head=document.createElement('h3');head.textContent='Level '+profile.level+' · '+profile.rank+' · '+profile.xp+' XP';e.append(head);for(const m of profile.missions||[]){const row=document.createElement('div');row.className='mission-row';const label=document.createElement('span');label.textContent=m.name+' · '+Math.min(m.value,m.target)+' / '+m.target+(m.value>=m.target?' · COMPLETE':'');const bar=document.createElement('progress');bar.max=m.target;bar.value=m.value;row.append(label,bar);e.append(row);}}
+function missionView(){const e=$('missionContent');e.replaceChildren();if(!profile){e.textContent='Sign in to save your XP, rank and achievements.';return;}const head=document.createElement('h3');head.textContent='Level '+profile.level+' · '+profile.rank+' · '+profile.xp+' XP';e.append(head);if(profile.season){const h=document.createElement('h3');h.textContent=profile.season.name+' · FREE PASS';e.append(h);for(const tier of profile.season.rewards){const p=document.createElement('p');p.textContent=tier.name+' · '+tier.xp+' XP · '+(tier.earned?'UNLOCKED':'LOCKED');e.append(p);}}for(const m of profile.missions||[]){const row=document.createElement('div');row.className='mission-row';const label=document.createElement('span');label.textContent=m.name+' · '+Math.min(m.value,m.target)+' / '+m.target+(m.value>=m.target?' · COMPLETE':'');const bar=document.createElement('progress');bar.max=m.target;bar.value=m.value;row.append(label,bar);e.append(row);}}
 async function refreshProfile(){if(token)try{setProfile((await api('/api/me','GET',null,token)).profile);}catch(_){}}
 $('socialNav').onclick=async()=>{$('hqSocial').classList.remove('hidden');socialView();await refreshProfile();socialView();};
 $('missionNav').onclick=async()=>{$('hqMissions').classList.remove('hidden');missionView();await refreshProfile();missionView();};
@@ -173,6 +174,7 @@ $('menuQuality').value=['low','balanced','high','ultra'].includes(localStorage.g
 $('menuQuality').onchange=e=>localStorage.setItem('hx_quality',e.target.value);
 $('menuView').value=localStorage.getItem('hx_view_br')==='fpp'?'fpp':'tpp';
 $('menuView').onchange=e=>localStorage.setItem('hx_view_br',e.target.value);
+$('menuPreset').onchange=e=>{const v={precision:.65,balanced:1,rapid:1.65}[e.target.value];if(v){$('menuSens').value=v;localStorage.setItem('hx_sens',v);}};$('menuHUD').value=localStorage.getItem('hx_hud')||'normal';$('menuHUD').onchange=e=>localStorage.setItem('hx_hud',e.target.value);
 for(const [id,key,initial] of [['menuSens','hx_sens',1],['menuFov','hx_fov',75],['menuVol','hx_volume',.6]]){
   const el=$(id),v=localStorage.getItem(key);el.value=v===null?initial:v;
   el.oninput=()=>{localStorage.setItem(key,el.value);if(id==='menuVol')audio.setVolume(Number(el.value));};
@@ -186,10 +188,10 @@ async function createRoom(quick=false,practice=false) {
   for(const id of ['createBtn','quickDeploy','practiceNav','joinRoomBtn'])$(id).disabled=true;
   try{
     if(practice){
-      $('modeSelect').value='ffa';syncMode();
+      $('modeSelect').value='training';syncMode();
       $('optPlayers').value='4';$('optBots').value='3';$('optMap').value='yard';updateModeCard();
     }
-    const options=roomOptions();team='auto';
+    const options={...roomOptions(),token};team='auto';
     enterLobby(await (quick&&!practice?net.matchmake(options):net.createRoom(options)));
     if(quick||practice)await deploy();
   }catch(e){$('hqMessage').textContent=e.message;}
@@ -234,7 +236,7 @@ async function deploy() {
   $('joinBtn').disabled = true;
   try {
     const res = await net.join(name, team, token, skin);
-    if(res.mode==='br'&&(res.mapRevision!==2||res.expansionRevision!==1)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
+    if(res.expansionRevision!==2||(res.mode==='br'&&res.mapRevision!==2)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
     stage.stop();ui.screen(null);
     new Game({ net, ui, audio }).start({...res,skin:res.skin||skin});
   } catch (err) {

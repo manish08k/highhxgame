@@ -52,7 +52,7 @@ function hitPlayer(o, d, pos) {
 export function hitscan(o, d, shooter, players, time, range, map) {
   const best = { t: rayWorld(map, o[0], o[1], o[2], d[0], d[1], d[2], range), player: null, head: false };
   for (const p of players.values()) {
-    if (p === shooter || !p.alive || p.away) continue;
+    if (p === shooter || !p.alive || p.away || p.state.plane || p.state.drop) continue;
     if (shooter.team >= 0 && p.team === shooter.team) continue; // no friendly fire: bullets pass through teammates
     const h = hitPlayer(o, d, positionAt(p, time));
     if (h && h.t < best.t) { best.t = h.t; best.player = p; best.head = h.head; }

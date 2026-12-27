@@ -312,3 +312,10 @@ body.touch-on #cameraMode{display:none}
 #gearPanel{pointer-events:auto;z-index:80}.gear-panel{width:min(850px,94vw);max-height:85vh;overflow:auto;background:#13242df5;border:1px solid #53696e;padding:20px}.gear-panel header{display:flex;align-items:center;justify-content:space-between}.gear-columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}.gear-columns h3{color:#e1c48d;margin:12px 0}.gear-row{display:flex;align-items:center;gap:5px;padding:6px 3px;border-bottom:1px solid #405056}.gear-row span{flex:1;min-width:0}.gear-row button{margin:0}.gear-panel #gearCapacity{color:#9ed0c3}#gearPanel .btn{width:auto}
 @media(max-width:680px){.gear-banner{bottom:160px;max-width:220px;font-size:10px}.gear-banner button{font-size:9px;padding:4px}.gear-columns{grid-template-columns:1fr}.gear-panel{max-height:80vh}}
 .hq-dialog #socialContent p{margin:8px 0;color:#d8dedb}.hq-dialog #socialName{min-width:0;flex:1;background:#111f27;border:1px solid #526971;color:white;padding:10px}.mission-row{display:grid;gap:8px;padding:10px 0;border-bottom:1px solid #344c55}.mission-row progress{width:100%;accent-color:#a2c7ab}.hq-nav{overflow:auto}
+/* Vanguard HUD/accessibility and touch actions */
+body[data-hud=compact] #hud{font-size:12px}body[data-hud=compact] #minimap{width:155px;height:155px}
+body[data-hud=large] #hud{font-size:19px}body[data-hud=large] #minimap{width:230px;height:230px}
+#touch .loot{right:290px;bottom:96px;width:52px;height:52px}
+#touch .bag{right:290px;bottom:158px;width:52px;height:52px}
+#touch .melee{right:290px;bottom:220px;width:52px;height:52px}
+@media(max-width:650px){#touch .loot,#touch .bag,#touch .melee{right:12px;width:44px;height:44px}#touch .loot{bottom:300px}#touch .bag{bottom:352px}#touch .melee{bottom:404px}}

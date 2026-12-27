@@ -180,3 +180,59 @@ pickup/reload/drop and limits, death crates, vehicle movement, swimming, ladder
 climbing, matchmaking, squads/revives and social/XP persistence. Hosted
 50-human-load performance and microphone connectivity still require real-device
 testing.
+
+## Vanguard update (expansion protocol 2)
+
+This source patch applies on top of the Expedition expansion. Deploy the client
+and server together; the client rejects an older server protocol.
+
+### Battle Royale
+* Server-clock transport aircraft, a 24-second traversing flight path shown on
+  the full island map, Space to jump, and automatic exit at the end. WASD steers
+  parachuting. Players start unarmed as before.
+* Moving cargo aircraft and a falling parachute supply crate. The crate only
+  enters the authoritative loot inventory once it lands.
+* Tall buildings have accessible lofts, balconies and rooftop ladders. Signal
+  Peak has a five-second lift between ground level and the tower platform
+  (F near the lift). Service Bunker is a below-grade, open-ended corridor with
+  cover and loot. Breakable doors, window glass and fences have per-room damage
+  and collision; F opens the rear doors. They reset on the next match.
+* L attempts short-range melee with a server cooldown; U uses a 20-HP field
+  recovery ability on a 60-second cooldown. Existing frag grenades, recoil,
+  reserve ammo and optics remain. Damage has range falloff in BR.
+* Vehicle paints, parachute ribbon, additional season cosmetics, and optional
+  decorative companion drones in the lobby. Weapon variants add distinct trim
+  to the four existing base model families. Bodies have additional detail.
+* A short client-side last-moments snapshot replay on elimination; then normal
+  spectating. It is not a full server-recorded replay or video editor.
+
+### Modes
+- Ranked BR: signed-in quick matchmaking separates account rank bands, with
+  placement and elimination-based RP; bots can fill empty slots.
+- Clash Arena: 4v4, first to four round wins, no mid-round respawn.
+- Gun Game: eight weapon tiers, automatic progression on eliminations.
+- Sniper Arena: sniper-only weapons.
+- Capture the Flag: steal, drop, return and capture opposing flags; first to three.
+- Zombie Survival: human team against melee AI, three waves, round resets.
+- Training Ground: respawning arena practice with bots, no account stat gain.
+- Custom Tournament: three consecutive matches with aggregate points announced
+  between matches. It is not a bracket organizer.
+
+### Progression and settings
+Signed-in accounts earn free season XP and unlock two actual cosmetic skins;
+the server checks eligibility for those two selections. Milestone titles are
+displayed in Missions. Players opt into a region from the leaderboard; regional
+kill leaderboards use the stored choice rather than physical location. Touch
+loot/backpack/melee buttons, HUD sizes, sensitivity presets and surface-specific
+footsteps complement the existing camera, quality and communication controls.
+
+### Limitations
+The game remains a browser-based original procedural 3D game, not an AAA asset
+pack. Several gun silhouettes share family rigs. Animations, melee, zombie
+navigation, lift movement, cover destruction and replay are simplified. Shots
+remain server-authoritative hitscan with spread/range falloff rather than true
+time-of-flight projectiles. No real-money purchases, commercial assets, advanced
+anti-cheat detection service, full tournament brackets, or player-operated
+training vehicles outside BR. No human-load/production or cross-device mobile
+certification. Existing account storage and client/server deployment requirements
+still apply.

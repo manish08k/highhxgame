@@ -8,7 +8,7 @@ const canAct=(r,p)=>r.mode==='br'&&r.state==='playing'&&p.alive&&!p.away&&!p.sta
 export class BattleInventory {
   constructor(room){this.room=room;this.items=new Map();this.next=0;this.reset();}
   spawn(kind,key,count,x,z,y=groundAt(this.room.map,x,z),extra={}){const o={id:++this.next,kind,key,count,x,z,y,...extra};this.items.set(o.id,o);return o;}
-  reset(){this.items.clear();this.next=0;const rnd=seeded((Date.now()^Math.floor(Math.random()*0xffffffff))>>>0);
+  reset(){this.items.clear();this.next=0;this.cargo=null;const rnd=seeded((Date.now()^Math.floor(Math.random()*0xffffffff))>>>0);
     // Every building has a real gun and separate ammunition/supplies. Different rooms randomize the catalog.
     for(const h of this.room.map.houses){const key=ARSENAL_IDS[Math.floor(rnd()*ARSENAL_IDS.length)],w=ARSENAL[key];this.spawn('gun',key,1,h.x,h.z,h.y);this.spawn('ammo',w.family,w.mag*2,h.x+1.25,h.z,h.y);
       const kind=['med','armor','frag','scope','pack'][Math.floor(rnd()*5)];this.spawn(kind,kind,1,h.x-1.35,h.z+.65,h.y);}
@@ -55,5 +55,11 @@ export class BattleInventory {
   botLoot(p,now){if(!canAct(this.room,p)||now<p.nextUseAt||now<(p.nextLootScan||0))return;p.nextLootScan=now+350;if(p.unlocked&&p.ammo<=0&&p.inventory.ammo[p.weapon.id]===0){const gun=Object.keys(p.inventory.guns).find(f=>p.mags[f]||p.inventory.ammo[f]);if(gun){this.room.handleSwitch(p,gun);return;}}
     for(const o of this.items.values()){if(!this.near(p,o))continue;if(o.kind==='gun'&&p.unlocked||o.kind==='ammo'&&!p.inventory.guns[o.key])continue;if(this.pickup(p,o.id,now))break;}
     if(p.hp<50&&p.inventory.med)this.use(p,'med',now);}
-  tick(now){if(now<this.nextDrop)return;this.nextDrop=now+120000;const z=this.room.zone;const x=z.cx+(Math.random()-.5)*z.r*.7,zz=z.cz+(Math.random()-.5)*z.r*.7;const y=groundAt(this.room.map,x,zz);if(y<1)return;const guns=['frost','atlas','swift','titan'];const key=guns[Math.floor(Math.random()*guns.length)];this.spawn('drop','supply',1,x,zz,y,{contents:[{kind:'gun',key,count:1},{kind:'ammo',key:ARSENAL[key].family,count:80},{kind:'med',key:'med',count:2},{kind:'armor',key:'armor',count:2},{kind:'pack',key:'pack',count:1}]});}
+  tick(now){
+    if(this.cargo){const c=this.cargo,t=(now-c.start)/1000;
+      if(t<8){c.plane={x:c.tx-560+t*70,y:c.ty+100,z:c.tz,yaw:-Math.PI/2};return;}
+      if(t<20){c.plane=t<13?{x:c.tx+(t-8)*70,y:c.ty+100,z:c.tz,yaw:-Math.PI/2}:null;c.drop={x:c.tx,y:c.ty+100*(1-(t-8)/12),z:c.tz};return;}
+      const key=c.key;this.spawn('drop','supply',1,c.tx,c.tz,c.ty,{contents:[{kind:'gun',key,count:1},{kind:'ammo',key:ARSENAL[key].family,count:80},{kind:'med',key:'med',count:2},{kind:'armor',key:'armor',count:2},{kind:'pack',key:'pack',count:1}]});this.cargo=null;return;
+    }
+    if(now<this.nextDrop)return;this.nextDrop=now+120000;const z=this.room.zone;const x=z.cx+(Math.random()-.5)*z.r*.7,zz=z.cz+(Math.random()-.5)*z.r*.7;const y=groundAt(this.room.map,x,zz);if(y<1)return;const guns=['frost','atlas','swift','titan'];const key=guns[Math.floor(Math.random()*guns.length)];this.cargo={start:now,tx:x,tz:zz,ty:y,key,plane:{x:x-560,y:y+100,z:zz,yaw:-Math.PI/2},drop:null};}
 }

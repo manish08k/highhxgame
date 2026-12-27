@@ -57,7 +57,7 @@
         <div class="hq-mode-card"><div id="modeMapArt" class="hq-mode-art"><canvas id="modeCanvas" width="300" height="144"></canvas><span id="modeCardMap">OPERATION ISLAND</span></div><div class="hq-mode-details">
     <select id="modeSelect">
       <option value="br" selected>Battle Royale</option><option value="ffa">Free-for-all</option>
-      <option value="tdm">Team deathmatch</option>
+      <option value="tdm">Team deathmatch</option><option value="ranked">Ranked BR</option><option value="clash">Clash Arena 4v4</option><option value="gun">Gun Game</option><option value="sniper">Sniper Arena</option><option value="ctf">Capture the Flag</option><option value="zombie">Zombie Survival</option><option value="training">Training Ground</option><option value="tournament">Custom Tournament</option>
     </select>
 <p id="modeDescription">50 combatants · Last survivor wins</p></div></div>
         <button class="hq-deploy" id="quickDeploy" disabled>START MATCH <span>→</span></button>
@@ -136,10 +136,10 @@
   <div class="card hq-dialog"><header><h2>Settings</h2><button class="btn ghost" data-close-hq="hqSettings">CLOSE</button></header>
     <label>GRAPHICS QUALITY<select id="menuQuality"><option value="low">LOW</option><option value="balanced">BALANCED</option><option value="high">HIGH</option><option value="ultra">ULTRA</option></select></label>
     <label>CAMERA IN BATTLE ROYALE<select id="menuView"><option value="tpp">THIRD PERSON</option><option value="fpp">FIRST PERSON</option></select></label>
-    <label>MOUSE SENSITIVITY<input id="menuSens" type="range" min=".2" max="3" step=".05" value="1"></label>
+    <label>SENSITIVITY PRESET<select id="menuPreset"><option value="balanced">Balanced</option><option value="precision">Precision</option><option value="rapid">Rapid</option></select></label><label>HUD SIZE<select id="menuHUD"><option value="normal">Standard</option><option value="compact">Compact</option><option value="large">Large</option></select></label><label>MOUSE SENSITIVITY<input id="menuSens" type="range" min=".2" max="3" step=".05" value="1"></label>
     <label>FIELD OF VIEW<input id="menuFov" type="range" min="60" max="100" step="1" value="75"></label>
     <label>VOLUME<input id="menuVol" type="range" min="0" max="1" step=".05" value=".6"></label>
-    <div class="help">WASD move · Shift sprint · Space jump · C crouch · Z prone · R reload · V camera · X shoulder · M map · F pickup/drive/revive · K backpack · H heal · J armor · O optic · N team mic · Esc pause</div>
+    <div class="help">WASD move · Shift sprint · Space jump · C crouch · Z prone · R reload · V camera · X shoulder · M map · F pickup/drive/revive · K backpack · H heal · J armor · O optic · L melee · U recover · N team mic · Esc pause</div>
   </div>
 </section>
 
@@ -222,7 +222,7 @@
 
 <section id="lbOverlay" class="overlay hidden">
   <div class="card wide"><div class="logo small">TOP 10 — MOST KILLS</div>
-    <table><thead><tr><th>#</th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th><th>K/D</th><th>WINS</th></tr></thead><tbody id="lbBody"></tbody></table>
+    <label>LEADERBOARD REGION<select id="lbRegion"><option value="">Global</option><option value="asia">Asia</option><option value="europe">Europe</option><option value="africa">Africa</option><option value="americas">Americas</option><option value="oceania">Oceania</option></select></label><button id="lbSetRegion" class="btn ghost">Set as my region (signed-in)</button><table><thead><tr><th>#</th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th><th>K/D</th><th>WINS</th></tr></thead><tbody id="lbBody"></tbody></table>
     <button id="lbClose" class="btn primary">CLOSE</button>
   </div>
 </section>

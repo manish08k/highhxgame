@@ -31,7 +31,9 @@ function rawHeight(x,z) {
     const r=p.kind==='airfield'?115:87;
     if(d<r+65) y=y+(p.h-y)*(1-smooth((d-r)/65));
   }
-  return Math.max(-5,y);
+  // Cut-and-cover service tunnel: flat dry lower corridor and sloped approaches.
+  const trench=(1-smooth((Math.abs(x-8)-16)/16))*(1-smooth((Math.abs(z+216)-24)/40));
+  y=y+(13-y)*trench;return Math.max(-5,y);
 }
 const N=ISLAND_HALF*2/TERRAIN_STEP+1;
 const heights=new Float32Array(N*N);
@@ -51,9 +53,9 @@ export function roadDistance(x,z) {
   } return best;
 }
 export function buildIsland(map) {
-  map.big=true;map.heightAt=islandHeight;map.locations=LOCATIONS;map.roads=ROADS;map.houses=[];map.nature=[];map.loot=[];map.ladders=[];
+  map.big=true;map.heightAt=islandHeight;map.locations=LOCATIONS;map.roads=ROADS;map.houses=[];map.nature=[];map.loot=[];map.ladders=[];map.lifts=[];
   const rand=seeded(87321);
-  const box=(x,z,w,d,h,y,type,color)=>map.colliders.push({minX:x-w/2,maxX:x+w/2,minY:y,maxY:y+h,minZ:z-d/2,maxZ:z+d/2,type,color});
+  const box=(x,z,w,d,h,y,type,color)=>{const b={minX:x-w/2,maxX:x+w/2,minY:y,maxY:y+h,minZ:z-d/2,maxZ:z+d/2,type,color};if(['door','glass','fence'].includes(type)){b.breakId='b'+map.colliders.length;b.hp=type==='glass'?20:type==='door'?70:100;}map.colliders.push(b);return b;};
   const house=(x,z,w,d,h,color,kind)=>{
     const y=islandHeight(x,z),t=.42,door=2.5;
     // Four walls with actual doors and windows: render and collision use these very same segments.
@@ -67,6 +69,23 @@ export function buildIsland(map) {
       box(X,z,t,2.4,h-2.4,y+2.4,'housewall',color);
     }
     box(x,z,w+.9,d+.9,.38,y+h,'houseroof',kind==='industrial'?0x586a70:0x714b3b);
+    // A closed rear door leaves the main entrance clear; breakable glass and fencing.
+    box(x,z-d/2,door-.1,.15,2.63,y,'door',0x795841);
+    for(const side of [-1,1])box(x+side*w/2,z,.08,2.3,1.38,y+1,'glass',0x81bbce);
+    if(map.houses.length%4===0)box(x+w/2+3,z+d/2+3,5,.15,1.25,islandHeight(x+w/2+3,z+d/2+3),'fence',0x94866d);
+    // Loft level built above select tall buildings, with exterior ladder and open entrance.
+    if(h>=5.7){const fy=y+h,top=fy+3.25;
+      for(const side of [-1,1]){
+        box(x+side*w/2,z,.38,d,3.25,fy,'housewall',color);
+        const Z=z+side*d/2;
+        for(const s of [-1,1])box(x+s*(w+door)/4,Z,(w-door)/2,.38,3.25,fy,'housewall',color);
+        box(x,Z,door,.38,.65,fy+2.6,'housewall',color);
+      }
+      box(x,z,w+.8,d+.8,.3,top,'houseroof',0x52666c);
+      box(x,z+d/2+.9,2.8,2.5,.35,fy-.02,'houseroof',0x6c7777);
+      map.ladders.push({x,z:z+d/2+2,bottom:islandHeight(x,z+d/2+2),top:fy+.38});
+      map.ladders.push({x:x+w*.29,z:z+d/2+.75,bottom:fy+.38,top:top+.3});
+    }
     map.houses.push({x,z,w,d,h,y,color,kind});
     // Original indoor layout. Keep centre aisles, windows and entrances clear.
     if(kind==='home'){
@@ -94,6 +113,7 @@ export function buildIsland(map) {
     if(p.name==='Signal Peak') {
       box(p.x-73,p.z+48,7,7,21,islandHeight(p.x-73,p.z+48),'tower',0x516877);
       box(p.x-73,p.z+48,11,11,2,islandHeight(p.x-73,p.z+48)+21,'tower',0xabbcc2);
+      const lx=p.x-73+6.5,lz=p.z+48,ly=islandHeight(lx,lz);map.lifts.push({id:'signal-lift',x:lx,z:lz,bottom:ly,top:islandHeight(p.x-73,p.z+48)+23});
       // Exterior ladder clears the larger top platform; step across onto the roof.
       map.ladders.push({x:p.x-73,z:p.z+54.15,bottom:islandHeight(p.x-73,p.z+54.15),top:islandHeight(p.x-73,p.z+48)+23.1});
     }
@@ -112,7 +132,7 @@ export function buildIsland(map) {
   // Seeded forests, loose rocks and palms. Avoid roads, town pads, and deep water.
   for(let i=0;i<8500;i++) {
     const x=(rand()-.5)*1800,z=(rand()-.5)*1800,y=islandHeight(x,z);
-    if(y<1.1||coastDistance(x,z)>-30||roadDistance(x,z)<10||LOCATIONS.some(p=>Math.hypot(x-p.x,z-p.z)<(p.kind==='airfield'?135:102)))continue;
+    if((Math.abs(x-8)<35&&Math.abs(z+216)<72)||y<1.1||coastDistance(x,z)>-30||roadDistance(x,z)<10||LOCATIONS.some(p=>Math.hypot(x-p.x,z-p.z)<(p.kind==='airfield'?135:102)))continue;
     const kind=rand()<.16?'rock':y<8?'palm':rand()<.48?'pine':'oak';
     if(map.nature.length>=2300)break;
     const density=.53+.32*Math.sin(x/76)*Math.sin(z/115);if(rand()>density)continue;
@@ -121,6 +141,11 @@ export function buildIsland(map) {
     if(kind==='rock')box(x,z,2.4*s,2*s,1.7*s,y,'rock',0x7c8277);
     else box(x,z,.65*s,.65*s,4.8*s,y,'trunk',0x67503a);
   }
+  // Original below-grade, open-ended bunker. Terrain and collider geometry are shared.
+  box(8,-216,14,48,.45,16.2,'houseroof',0x68716c);
+  for(const side of [-1,1])box(8+side*6.8,-216,.5,48,3.3,13,'housewall',0x7a8077);
+  for(const z of [-230,-202])box(3,z,1.8,1.2,1.1,13,'warehousecrate',0x7c8369);
+  map.houses.push({x:8,z:-216,w:12,d:48,h:3.2,y:13,color:0x68716c,kind:'bunker'});
   // Guarantee every starting region has loot. No dynamic map asset downloads.
   map.packs=[];map.loot=[];
   for(const p of LOCATIONS) {

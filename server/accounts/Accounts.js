@@ -80,8 +80,8 @@ export class Accounts {
     return name ? this.store.get(name.toLowerCase()) : null;
   }
   withWrite(fn){const p=this.writeTail.then(fn,fn);this.writeTail=p.catch(()=>{});return p;}
-  profile(u) { const s=u.stats||{},xp=s.xp||0,rp=s.rp||0;const level=1+Math.floor(xp/300),rank=['Recruit','Bronze','Silver','Gold','Platinum','Diamond','Vanguard'][Math.min(6,Math.floor(rp/120))];
-    return { name:u.name,stats:s,level,rank,xp,rp,social:u.social||{friends:[],incoming:[],outgoing:[],clan:null},missions:[{name:'First deployment',value:s.matches||0,target:1},{name:'Sharpshooter',value:s.headshots||0,target:10},{name:'Survivor',value:s.wins||0,target:3},{name:'Veteran',value:s.matches||0,target:20},{name:'Elite operator',value:s.kills||0,target:100}] };
+  profile(u) { const s=u.stats||{},xp=s.xp||0,rp=Math.max(0,s.rp||0);const level=1+Math.floor(xp/300),rank=['Recruit','Bronze','Silver','Gold','Platinum','Diamond','Vanguard'][Math.min(6,Math.floor(rp/120))];
+    return { name:u.name,region:u.region||null,stats:s,level,rank,xp,rp,season:{name:'Vanguard · Season 1',xp:s.seasonXP||0,rewards:[{name:'Vanguard recruit emblem',xp:100},{name:'Vanguard Circuit weapon skin',xp:600},{name:'Season Vanguard outfit',xp:1500},{name:'Island Legend title',xp:3500}].map(t=>({...t,earned:(s.seasonXP||0)>=t.xp}))},social:u.social||{friends:[],incoming:[],outgoing:[],clan:null},missions:[{name:'First deployment',value:s.matches||0,target:1},{name:'Sharpshooter',value:s.headshots||0,target:10},{name:'Survivor',value:s.wins||0,target:3},{name:'Veteran',value:s.matches||0,target:20},{name:'Elite operator',value:s.kills||0,target:100}] };
   }
   async socialAction(user,action,name){
     const clean=String(name||'').trim();return this.withWrite(async()=>{
@@ -121,7 +121,7 @@ export class Accounts {
     try {
       for (const [lower, delta] of entries) {
         try {
-          await this.withWrite(async()=>{const u=await this.store.get(lower);if(!u)return;for(const [k,v] of Object.entries(delta))u.stats[k]=(u.stats[k]||0)+v;await this.store.put(u);});
+          await this.withWrite(async()=>{const u=await this.store.get(lower);if(!u)return;for(const [k,v] of Object.entries(delta))u.stats[k]=Math.max(0,(u.stats[k]||0)+v);await this.store.put(u);});
         } catch (e) {
           console.error('[accounts] stats save failed:', e.message);
           for (const [k, v] of Object.entries(delta)) this.bump(lower, k, v); // retry next flush
@@ -129,8 +129,13 @@ export class Accounts {
       }
     } finally { this.flushing = false; }
   }
-  async leaderboard(n = 10) {
-    const users = await this.store.top(n);
+  async setRegion(user,region){
+    if(!['asia','europe','africa','americas','oceania'].includes(region))throw new HttpError(400,'Choose a region');
+    return this.withWrite(async()=>{const u=await this.store.get(user.lower);if(!u)throw new HttpError(401,'Not signed in');if(u.region!==region){await this.store.removeRegion?.(u.lower,u.region);u.region=region;await this.store.put(u);}return this.profile(u);});
+  }
+  async leaderboard(n = 10,region) {
+    if(region&&!['asia','europe','africa','americas','oceania'].includes(region))throw new HttpError(400,'Invalid region');
+    const users = await this.store.top(n,region);
     return users.map((u) => ({ name: u.name, ...u.stats }));
   }
   async close() {

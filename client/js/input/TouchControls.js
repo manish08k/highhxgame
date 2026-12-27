@@ -91,6 +91,7 @@ export class TouchControls {
     btn('chat', 'CHAT', () => actions.chat(), null);
     btn('view', 'VIEW', ...tap('KeyV'));
     btn('shoulder', 'SIDE', ...tap('KeyX'));
+    btn('loot','LOOT',...tap('KeyF'));btn('bag','BAG',...tap('KeyK'));btn('melee','HIT',...tap('KeyL'));
     btn('menu', 'II', () => actions.menu(), null);
   }
 }

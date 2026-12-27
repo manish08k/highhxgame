@@ -1,7 +1,7 @@
 import { groundAt } from '../../shared/maps.js';
 export class IslandMap {
   constructor(canvas,map){
-    this.c=canvas;this.g=canvas.getContext('2d');this.half=map.half;this.locations=map.locations;
+    this.c=canvas;this.g=canvas.getContext('2d');this.half=map.half;this.locations=[...map.locations,{name:'Service Bunker',x:8,z:-216}];
     this.base=document.createElement('canvas');this.base.width=this.base.height=640;
     const g=this.base.getContext('2d'),n=640,im=g.createImageData(n,n);
     for(let j=0;j<n;j++)for(let i=0;i<n;i++){
@@ -26,6 +26,7 @@ export class IslandMap {
       g.beginPath();g.rect(-half,-half,half*2,half*2);g.arc(z[0],z[1],Math.max(.1,z[2]),0,Math.PI*2,true);g.fillStyle='#315fa04f';g.fill('evenodd');
       for(const [i,color,width] of [[0,'#75dbff',3],[3,'#ffffff',2]]){g.beginPath();g.arc(z[i],z[i+1],z[i+2],0,Math.PI*2);g.strokeStyle=color;g.lineWidth=width/scale;g.stroke();}
     }
+    if(st.flight?.active){const f=st.flight;g.strokeStyle='#ffe29a';g.lineWidth=2/scale;g.setLineDash([8/scale,5/scale]);g.beginPath();g.moveTo(f.ax,f.az);g.lineTo(f.bx,f.bz);g.stroke();g.setLineDash([]);g.fillStyle='#fff';g.beginPath();g.arc(f.x,f.z,5/scale,0,Math.PI*2);g.fill();}
     const textSize=(full?13:10)/scale;g.font='700 '+textSize+'px system-ui';g.textAlign='center';g.lineWidth=3/scale;g.strokeStyle='#172e33';
     for(const p of this.locations){if(!full&&Math.hypot(p.x-st.x,p.z-st.z)>340)continue;g.strokeText(p.name,p.x,p.z-16);g.fillStyle='#f5f2da';g.fillText(p.name,p.x,p.z-16);}
     const pt=(x,z,color,r)=>{g.fillStyle=color;g.beginPath();g.arc(x,z,r/scale,0,Math.PI*2);g.fill();};

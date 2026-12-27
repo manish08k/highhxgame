@@ -12,7 +12,7 @@ function sanitizeName(raw) {
   return n;
 }
 
-function sanitizeSkin(raw) { return normalizeCosmetics(raw); }
+function sanitizeSkin(raw,user) { const s=normalizeCosmetics(raw),xp=user?.stats?.seasonXP||0;if(s.outfit==='sentinel'&&xp<1500)s.outfit='ranger';if(xp<600)for(const id in s.guns)if(s.guns[id]==='vanguard')s.guns[id]='field';return s; }
 
 function clientIp(socket) {
   const xf = String(socket.handshake.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -66,16 +66,16 @@ function joinAck(room, p) {
     color: p.color,
     skin: p.skin,
     team: p.team,
-    mode: room.mode,
+    mode: room.mode, variant:room.variant,
     tk: room.teamKills,
     alive: p.alive,
     map: room.map.id,
-    mapRevision:room.map.big?2:1, expansionRevision:1, inventory:p.inventory, squad:room.rules.squad,
+    mapRevision:room.map.big?2:1, expansionRevision:2, inventory:p.inventory, squad:room.rules.squad,
     rules: { mode: room.mode, map: room.map.id, maxPlayers: room.rules.maxPlayers, killLimit: room.rules.killLimit, timeMin: Math.round(room.rules.timeLimitMs / 60000), bots: room.rules.bots },
     g: p.grenades,
     host: p.isHost,
     unlocked:p.unlocked, armor:p.armor, aliveCount:room.aliveCount(),
-    spawn: { drop:!!p.state.drop, vehicle:p.state.vehicle, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
+    spawn: { drop:!!p.state.drop, plane:!!p.state.plane, vehicle:p.state.vehicle, x: p.state.x, y: p.state.y, z: p.state.z, yaw: p.state.yaw },
     hp: Math.ceil(p.hp),
     ammo: p.ammo,
     mags: p.mags,
@@ -117,15 +117,18 @@ export function registerSocketHandlers(io, manager, accounts) {
     socket.on('createRoom', (data, ack) => {
       if (typeof data === 'function') { ack = data; data = {}; }
       if (typeof ack !== 'function' || !okRoom()) return;
+      if(data?.mode==='ranked')return ack({ok:false,error:'Ranked uses Start Match, not custom rooms'});
       const room = manager.create(data && typeof data === 'object' ? data : {});
       if (!room) return ack({ ok: false, error: 'Server is busy, try again in a minute' });
       enter(room);
       ack({ ok: true, code: room.code, info: room.lobbyInfo() });
     });
 
-    socket.on('matchmake',(data,ack)=>{
+    socket.on('matchmake',async(data,ack)=>{
       if(typeof ack!=='function'||!okRoom())return;
-      const room=manager.matchmake(data&&typeof data==='object'?data:{});
+      const opts=data&&typeof data==='object'?{...data}:{};
+      if(opts.mode==='ranked'){let user=null;try{user=await accounts?.userFromToken(opts.token);}catch(_){}if(!user)return ack({ok:false,error:'Sign in to play Ranked BR'});opts.maxPlayers=50;opts.bots=49;opts.rankBand=Math.max(0,Math.min(6,Math.floor((user.stats.rp||0)/120)));if(!socket.connected)return;}
+      const room=manager.matchmake(opts);
       if(!room)return ack({ok:false,error:'Server is busy'});
       enter(room);ack({ok:true,code:room.code,info:room.lobbyInfo()});
     });
@@ -152,6 +155,7 @@ export function registerSocketHandlers(io, manager, accounts) {
       try {
         let user = null;
         if (accounts && data && data.token) { try { user = await accounts.userFromToken(data.token); } catch (_) { user = null; } }
+        if(room.variant==='ranked'&&(!user||Math.max(0,Math.min(6,Math.floor((user.stats.rp||0)/120)))!==room.rules.rankBand))return ack({ok:false,error:'Ranked requires a matching account rank'});
         let name = sanitizeName(user ? user.name : data && data.name);
         if (user) {
           if ([...room.players.values()].some((q) => q.userLower === user.lower)) return ack({ ok: false, error: 'You are already in this room' });
@@ -161,7 +165,7 @@ export function registerSocketHandlers(io, manager, accounts) {
         if (!socket.connected || socket.data.room !== room || socket.data.player) return ack({ ok: false, error: 'Join cancelled' });
         if (!room.hasSlot()) return ack({ ok: false, error: 'Room is full' });
 
-        const p = room.addPlayer(socket.id, name, data && data.team, sanitizeSkin(data && data.skin));
+        const p = room.addPlayer(socket.id, name, data && data.team, sanitizeSkin(data && data.skin,user));
         p.ip = clientIp(socket);
         p.userLower = user ? user.lower : null;
         socket.data.player = p;

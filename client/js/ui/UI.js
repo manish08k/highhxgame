@@ -37,7 +37,7 @@ export class UI {
     if (on) { this._text('tsR', String(tk[0])); this._text('tsB', String(tk[1])); }
   }
   setLobby(info) {
-    this._text('lobbyMode', info.mode === 'br' ? 'BATTLE ROYALE' : info.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE-FOR-ALL');
+    this._text('lobbyMode', ({ranked:'RANKED BR',clash:'CLASH ARENA',gun:'GUN GAME',sniper:'SNIPER ARENA',ctf:'CAPTURE THE FLAG',zombie:'ZOMBIE SURVIVAL',training:'TRAINING GROUND',tournament:'CUSTOM TOURNAMENT'}[info.variant]|| (info.mode === 'br' ? 'BATTLE ROYALE' : info.mode === 'tdm' ? 'TEAM DEATHMATCH' : 'FREE-FOR-ALL')));
     $('teamPick').classList.toggle('hidden', info.mode !== 'tdm');
     if (info.mapName) {
       const size = info.mode === 'tdm' ? ` (${info.max / 2}v${info.max / 2})` : '';
@@ -90,7 +90,7 @@ export class UI {
   }
   setKillLimit(n) { this._text('limitInfo', `FIRST TO ${n}`); }
   setBR(on) {document.body.classList.toggle('br-mode',on);$('brStatus').classList.toggle('hidden',!on);$('brMapBtn').classList.toggle('hidden',!on);this._text('secondaryStat',on?'ALIVE':'DEATHS');if(on)this._text('limitInfo','LAST SURVIVOR');}
-  updateBR({alive,zone,phase,armor,drop,location,heading,outside}){if(alive!==undefined)this._text('dCount',String(alive));if(zone)this._text('brZone',phase==='warmup'?'PREPARING DEPLOYMENT':zone[6]===1?'ZONE CLOSES IN '+fmtTime(zone[7]):zone[6]===2?'ZONE SHRINKING · '+fmtTime(zone[7]):'FINAL CIRCLE');this._text('brArmor','ARMOR '+Math.ceil(armor||0));this._text('brDrop',drop?'PARACHUTING · WASD TO STEER':'');if(location)this._text('brLocation',location.toUpperCase());if(heading!==undefined)this._text('brCompass', ['N','NE','E','SE','S','SW','W','NW'][Math.round(heading/45)%8]+' · '+String(heading).padStart(3,'0')+'°');$('brWarning').classList.toggle('hidden',!outside);}
+  updateBR({alive,zone,phase,armor,drop,plane,location,heading,outside}){if(alive!==undefined)this._text('dCount',String(alive));if(zone)this._text('brZone',phase==='warmup'?'PREPARING DEPLOYMENT':zone[6]===1?'ZONE CLOSES IN '+fmtTime(zone[7]):zone[6]===2?'ZONE SHRINKING · '+fmtTime(zone[7]):'FINAL CIRCLE');this._text('brArmor','ARMOR '+Math.ceil(armor||0));this._text('brDrop',plane?'SPACE · JUMP FROM AIRCRAFT':drop?'PARACHUTING · WASD TO STEER':'');if(location)this._text('brLocation',location.toUpperCase());if(heading!==undefined)this._text('brCompass', ['N','NE','E','SE','S','SW','W','NW'][Math.round(heading/45)%8]+' · '+String(heading).padStart(3,'0')+'°');$('brWarning').classList.toggle('hidden',!outside);}
   setCrosshair(gap) {
     if (this.cache.gap === gap) return;
     this.cache.gap = gap;

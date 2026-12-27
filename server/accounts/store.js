@@ -24,8 +24,8 @@ export class FileStore {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), 300);
   }
-  async top(n) {
-    return [...this.users.values()].sort((a, b) => b.stats.kills - a.stats.kills).slice(0, n).map((u) => structuredClone(u));
+  async top(n,region) {
+    return [...this.users.values()].filter(u=>!region||u.region===region).sort((a, b) => b.stats.kills - a.stats.kills).slice(0, n).map((u) => structuredClone(u));
   }
   async flush() {
     clearTimeout(this.timer);
@@ -59,12 +59,14 @@ export class UpstashStore {
   async put(user) {
     await this.cmd(['SET', `u:${user.lower}`, JSON.stringify(user)]);
     await this.cmd(['ZADD', 'lb:kills', String(user.stats.kills), user.lower]);
+    if(user.region)await this.cmd(['ZADD','lb:region:'+user.region,String(user.stats.kills),user.lower]);
   }
-  async top(n) {
-    const names = (await this.cmd(['ZREVRANGE', 'lb:kills', '0', String(n - 1)])) || [];
+  async top(n,region) {
+    const names = (await this.cmd(['ZREVRANGE', region?'lb:region:'+region:'lb:kills', '0', String(n - 1)])) || [];
     const users = await Promise.all(names.map((l) => this.get(l)));
-    return users.filter(Boolean);
+    return users.filter(u=>u&&(!region||u.region===region));
   }
+  async removeRegion(lower,region){if(region)await this.cmd(['ZREM','lb:region:'+region,lower]);}
   async flush() { /* writes are immediate */ }
 }
 

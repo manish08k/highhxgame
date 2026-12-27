@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LocalAvatar } from '../entities/LocalAvatar.js';
 import { poseOperator } from '../entities/OperatorBody.js';
 import { ViewModel } from '../weapons/ViewModel.js';
-import { normalizeCosmetics,outfit,gunSkin } from '../../shared/cosmetics.js';
+import { normalizeCosmetics,outfit,gunSkin,PETS } from '../../shared/cosmetics.js';
 import { WEAPONS,WEAPON_ORDER } from '../../shared/weapons.js';
 
 const $=id=>document.getElementById(id);
@@ -54,6 +54,10 @@ export class LobbyStage {
       }
     }
     const grid=new THREE.GridHelper(28,28,0x485b60,0x3c4d51);grid.position.y=-.154;scene.add(grid);
+    const drone=new THREE.Group();const body=new THREE.Mesh(new THREE.SphereGeometry(.12,18,12),material(0x3d5360));body.scale.set(1.7,.7,1);drone.add(body);
+    this.petLight=new THREE.Mesh(new THREE.SphereGeometry(.045,12,8),new THREE.MeshBasicMaterial({color:0x68d3c9}));this.petLight.position.z=.12;drone.add(this.petLight);
+    for(const x of [-.17,.17]){const wing=new THREE.Mesh(new THREE.CylinderGeometry(.075,.075,.025,12),material(0x66797c));wing.position.x=x;drone.add(wing);}
+    drone.position.set(.64,1.15,.1);scene.add(drone);this.pet=drone;
     this.vm=new ViewModel(this.skin);this.avatar=new LocalAvatar(scene,this.vm,this.skin);this.avatar.setWeapon(this.weapon);this.avatar.model.visible=true;
   }
   show(host){
@@ -69,7 +73,7 @@ export class LobbyStage {
       if(w!==this.w||h!==this.h){this.w=w;this.h=h;this.renderer.setSize(w,h,false);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();}
       const m=this.avatar.model;const gesture=now<this.gestureUntil?this.gesture:'';
       m.visible=true;m.rotation.y=this.angle;
-      this.avatar.mount.visible=!gesture;
+      this.avatar.mount.visible=!gesture;if(this.pet){this.pet.visible=this.skin.pet!=='none';this.pet.position.y=1.15+Math.sin(now*.004)*.07;this.pet.rotation.y=now*.0005;this.petLight.material.color.setHex(PETS.find(p=>p.id===this.skin.pet)?.color||0x68d3c9);}
       poseOperator(m,{aimPitch:gesture?0:-.30,time:now/1000,emote:gesture});
       this.renderer.render(this.scene,this.camera);
     }

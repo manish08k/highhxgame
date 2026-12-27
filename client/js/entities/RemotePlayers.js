@@ -58,6 +58,8 @@ export function buildModel(color, look = { c: 0, h: 0 }) {
   const band=new THREE.Mesh(new THREE.TorusGeometry(2.39,.045,5,32),mt(chuteStyle.accent));band.rotation.x=-Math.PI/2;band.scale.y=.72;band.position.y=4.5;chute.add(band);
   const lines=[];for(const x of [-1.9,1.9])for(const z of [-1.1,1.1])lines.push(x,4.5,z,0,1.5,0);
   const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(lines,3));chute.add(new THREE.LineSegments(cg,new THREE.LineBasicMaterial({color:0xd7d8ca})));chute.visible=false;m.add(chute);
+  // Lightweight tinted ribbon follows the canopy, purely cosmetic.
+  const ribbon=new THREE.Mesh(new THREE.PlaneGeometry(.18,2.2),new THREE.MeshBasicMaterial({color:chuteStyle.accent,transparent:true,opacity:.55,side:THREE.DoubleSide,depthWrite:false}));ribbon.position.set(0,4.1,2.1);ribbon.rotation.x=Math.PI/3;chute.add(ribbon);
   m.userData = { ...body, gun, muzzle, flash,chute,look,gunPaint,gunSecondary,gunAccent,skinWeapon:'ar' };
   poseArms(m);
   return m;
@@ -127,7 +129,7 @@ export class RemotePlayers {
   push(id, t, s) {
     const e = this.map.get(id);
     if (!e) return;
-    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, c: s.c, sl: s.sl, drop:s.drop, armed:s.armed, vehicle:s.vehicle, down:s.down, swim:s.swim });
+    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, a: s.a, hp: s.hp, pr: s.pr, w: s.w, weaponKey:s.weaponKey,c: s.c, sl: s.sl, drop:s.drop, plane:s.plane, armed:s.armed, vehicle:s.vehicle, down:s.down, swim:s.swim });
     if (e.buf.length > 40) e.buf.shift();
   }
   pruneInterest(ids){for(const [id,e] of this.map)if(!ids.has(id)){e.buf.length=0;e.view=null;e.model.visible=false;}}
@@ -182,7 +184,7 @@ export class RemotePlayers {
       const far=!!camera&&Math.hypot(x-camera.x,z-camera.z)>75;if(e.far!==far){e.far=far;for(const o of e.detail)o.visible=!far;for(const o of e.meshes)o.castShadow=!far;}
       m.position.set(x, y, z);
       m.rotation.y = yaw;
-      m.userData.chute.visible=!!a.drop&&!!a.a;
+      m.userData.chute.visible=!!a.drop&&!a.plane&&!!a.a;
       const speed=Math.hypot(a.vx,a.vz),kk=Math.min(1,dt*14);
       const sprint=speed>6.2&&a.c===0;
       e.phase+=speed*dt*(sprint?2.9:2.3);
@@ -191,7 +193,7 @@ export class RemotePlayers {
       e.slideK+=((a.sl>0?1:0)-e.slideK)*kk;
       const ck=e.crouchK,pk=e.proneK;
       poseOperator(m,{phase:e.phase,speed,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,sprint,lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000,relaxed:a.armed===false});
-      m.userData.gun.visible=!a.drop&&a.armed!==false;
+      m.userData.gun.visible=!a.drop&&a.armed!==false;const variant=a.weaponKey?[...a.weaponKey].reduce((n,c)=>n+c.charCodeAt(0),0):0;m.userData.gun.scale.set(1+(variant%3)*.06,1+(variant%2)*.07,.9+(variant%5)*.065);
       e.tag.spr.position.set(0, 2.15 - 0.45 * ck + (1.4 - 2.15) * pk, 1.5 * pk);
       setAvatarWeapon(m,WEAPON_ORDER[a.w]||'ar');
       const look = WEAPON_LOOK[a.w] || WEAPON_LOOK[0];
@@ -208,7 +210,7 @@ export class RemotePlayers {
         m.rotation.x = -(Math.PI / 2) * e.proneK;
         m.position.y += 0.24 * e.proneK;
         e.tag.spr.visible = !this.hideTags;
-        m.visible = !a.vehicle&&(!a.pr || Math.floor(now / 90) % 2 === 0);
+        m.visible = !a.vehicle&&!a.plane&&(!a.pr || Math.floor(now / 90) % 2 === 0);
         if (e.tag.hp !== a.hp) drawTag(e.tag, e.info.name, a.hp, e.info.t);
       }
       if (e.specHidden) m.visible = false;

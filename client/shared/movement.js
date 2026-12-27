@@ -53,6 +53,8 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
   const len = Math.hypot(wx, wz);
   if (len > 0) { wx /= len; wz /= len; }
 
+  // Aircraft position is exclusively controlled by the room clock.
+  if(s.plane||s.lift){s.onGround=false;s.vx=s.vy=s.vz=0;return s;}
   // A server-issued deployment state; same steering and descent in prediction and authority.
   if (s.drop) {
     const prevY=s.y;

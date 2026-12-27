@@ -28,7 +28,7 @@ export class RoomManager {
   }
   matchmake(opts={}){
     const rules=normalizeRules({...opts,public:true});
-    const existing=[...this.rooms.values()].find(r=>r.rules.public&&r.mode===rules.mode&&r.rules.squad===rules.squad&&r.map.id===rules.map&&r.rules.maxPlayers===rules.maxPlayers&&r.hasSlot()&&(r.mode!=='br'||r.state==='warmup'));
+    const existing=[...this.rooms.values()].find(r=>r.rules.public&&r.mode===rules.mode&&r.variant===rules.variant&&r.rules.rankBand===rules.rankBand&&r.rules.squad===rules.squad&&r.map.id===rules.map&&r.rules.maxPlayers===rules.maxPlayers&&r.hasSlot()&&(r.mode!=='br'||r.state==='warmup'));
     return existing||this.create({...opts,public:true});
   }
   get(code) {

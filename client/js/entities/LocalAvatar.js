@@ -21,9 +21,9 @@ export class LocalAvatar {
     this.model.userData.aim.add(this.mount);this.model.userData.gun.visible=false;
     this.model.visible=false;this.scene.add(this.model);this.weapon=null;
   }
-  setWeapon(id){
-    if(id===this.weapon)return;
-    this.weapon=id;this.mount.clear();
+  setWeapon(id,key=this.vm.models[id]?.variantKey){
+    if(id===this.weapon&&key===this.weaponKey)return;
+    this.weapon=id;this.weaponKey=key;this.mount.clear();
     const source=this.vm.models[id];if(!source)return;
     const gun=source.group.clone(true);gun.visible=true;gun.scale.setScalar(.8);
     gun.traverse(o=>{if(o.userData.hand||o.isSprite)o.visible=false;else if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
