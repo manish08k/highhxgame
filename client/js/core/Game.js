@@ -14,6 +14,7 @@ import { getMap, rayWorld } from '../../shared/maps.js';
 import { eyeOf } from '../../shared/movement.js';
 import { normalizeCosmetics } from '../../shared/cosmetics.js';
 import { INTERP_DELAY_MS } from '../config.js';
+import {prepareCompressedTextures,compressedTexture,applyTextile,restoreTextile} from '../world/CompressedTextures.js';
 import { buildWorld } from '../world/MapBuilder.js';
 import { Effects } from '../world/Effects.js';
 import { LocalPlayer } from '../entities/LocalPlayer.js';
@@ -82,12 +83,14 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.05, this.map.big?3400:500);
     this.camera.rotation.order = 'YXZ';
-    this.world = buildWorld(this.scene, this.map, this.quality,this.rendererBackend);
+    this.textureKit=await prepareCompressedTextures(r,this.rendererBackend);
+    this.textile=compressedTexture(this.textureKit,'textile');
+    this.world = buildWorld(this.scene, this.map, this.quality,this.rendererBackend,this.textureKit);
     if (low) this.world.sun.castShadow = false;
     this.effects = new Effects(this.scene);
-    this.remote = new RemotePlayers(this.scene);this.remote.hideTags=this.mode==='br';
+    this.remote = new RemotePlayers(this.scene);this.remote.textile=this.textile;this.remote.hideTags=this.mode==='br';
     this.vm = new ViewModel(this.cosmetics);
-    this.avatar=new LocalAvatar(this.scene,this.vm,this.cosmetics,res.color);
+    this.avatar=new LocalAvatar(this.scene,this.vm,this.cosmetics,res.color);this.avatar.textile=this.textile;applyTextile(this.avatar.model,this.textile);
     this.local = new LocalPlayer(this.map);
     this.input = new Input(this.canvas);
     this.objects=new BattleObjects(this.scene);if(this.mode==='br'){this.gear=new BattleGear(this,this.inventory);this.voice=new TeamVoice(this,document.getElementById('gearVoice'));}
@@ -154,6 +157,14 @@ export class Game {
     ui.showPause(true, this.matchState==='waiting'?'WAITING FOR TOURNAMENT OPPONENT':'DEPLOY');
     // The room acknowledgement may arrive after browser user activation expires.
     if(this.input.touch||navigator.userActivation?.isActive)this.input.lock();
+    // Validate the actual match scene (not just the renderer's tiny probe).
+    if(this.rendererBackend==='webgpu'){
+      const device=r.backend.device;
+      try{device.pushErrorScope('validation');this._camera(1/60,performance.now(),1);this.world.updateVisuals?.(this.camera.position,performance.now(),res.match.tl);
+        let timer;const limit=p=>Promise.race([p,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('Full-scene GPU timeout')),6500))]).finally(()=>clearTimeout(timer));
+        r.autoClear=true;await limit(r.render(this.scene,this.camera));await limit(device.queue.onSubmittedWorkDone());const error=await limit(device.popErrorScope());if(error)throw Error(error.message);
+      }catch(err){this.fallbackRenderer(err.message);}
+    }
     this.running = true;
     if(this.rendererBackend==='webgpu'){const device=r.backend.device;device.lost.then(info=>this.fallbackRenderer(info.message||'GPU device lost'));device.addEventListener('uncapturederror',e=>this.fallbackRenderer(e.error?.message||'GPU validation error'));}
     this.last = performance.now();
@@ -166,7 +177,11 @@ export class Game {
       const r=new THREE.WebGLRenderer({canvas,antialias:!this.low,powerPreference:'high-performance'});this.rendererBackend='webgl';this.renderer=r;
       r.setPixelRatio(this.low?.85:Math.min(window.devicePixelRatio||1,1.25));r.shadowMap.enabled=!this.low;r.shadowMap.type=THREE.PCFSoftShadowMap;r.autoClear=false;r.toneMapping=THREE.ACESFilmicToneMapping;
       for(const camera of [this.camera,this.vm.camera]){camera.coordinateSystem=THREE.WebGLCoordinateSystem;camera.updateProjectionMatrix();}
-      this.world.sun.shadow.map=null;this._resize();try{old.dispose();}catch{}this.ui.showPause(true,'WEBGL FALLBACK — RESUME');this.ui.notice('WebGPU unavailable; match retained on WebGL');
+      // Native compression and WebGPU-only shader choices cannot be reused blindly.
+      restoreTextile(this.scene);this.textile?.dispose();this.textile=null;this.remote.textile=null;this.avatar.textile=null;this.textureKit={};
+      this.world.dispose();this.world=buildWorld(this.scene,this.map,this.quality,'webgl');if(this.low)this.world.sun.castShadow=false;
+      this.world.updateBroken?.(this.map.broken||new Set());this.world.updateVisuals?.(this.camera.position,performance.now(),this.timeLeft);
+      this._resize();try{old.dispose();}catch{}this.ui.showPause(true,'WEBGL FALLBACK — RESUME');this.ui.notice('WebGPU unavailable; match retained on WebGL');
     }catch(err){console.error(err);this.running=false;this.net.leaveRoom();const url=new URL(location.href);url.searchParams.delete('room');url.searchParams.set('gpuFallback','1');location.href=url.href;}finally{this.switchingRenderer=false;}
   }
 
@@ -183,9 +198,9 @@ export class Game {
     this.world.dispose();
     this.boom=Infinity;
     this.map = matchMap(getMap(id));
-    this.world = buildWorld(this.scene, this.map, this.quality,this.rendererBackend);
+    this.world = buildWorld(this.scene, this.map, this.quality,this.rendererBackend,this.textureKit);
     if (this.low) this.world.sun.castShadow = false;
-    this.local.map = this.map;
+    this.local.cancelReplay();this.local.map = this.map;
     this.minimap = this.map.big?new IslandMap(document.getElementById('minimap'),this.map):new Minimap(document.getElementById('minimap'),this.map);
     if(this.map.big)this.fullMap=new IslandMap(document.getElementById('islandFullCanvas'),this.map);
     this.packMask = (1 << this.map.packs.length) - 1;
@@ -244,13 +259,18 @@ export class Game {
     }
   }
 
+  soundBlocked(p){
+    const a=this.camera.position,x=p.x-a.x,y=p.y-a.y,z=p.z-a.z,d=Math.hypot(x,y,z);
+    return d>.6&&rayWorld(this.map,a.x,a.y,a.z,x/d,y/d,z/d,d)<d-.35;
+  }
+
   onBoom(b) {
     const pos = this.v2.set(b.x, b.y, b.z);
     this.effects.explosion(pos);
     const dist = pos.distanceTo(this.camera.position);
     const dx = b.x - this.camera.position.x, dz = b.z - this.camera.position.z;
     const pan = (dx * Math.cos(this.yaw) + dz * -Math.sin(this.yaw)) / (Math.hypot(dx, dz) || 1);
-    this.audio.boom({ gain: 1 / (1 + dist * 0.06), pan });
+    if(dist<180)this.audio.boom({gain:1,pan,position:pos,blocked:this.soundBlocked(pos)});
     if (dist < 16) this.camKick = Math.min(0.14, this.camKick + 0.1 * (1 - dist / 16));
   }
 
@@ -487,7 +507,7 @@ export class Game {
       const dx = this.v1.x - this.camera.position.x, dz = this.v1.z - this.camera.position.z;
       const dist = Math.hypot(dx, dz) || 1;
       const pan = (dx * Math.cos(this.yaw) + dz * -Math.sin(this.yaw)) / dist;
-      this.audio.shot({ gain: 1 / (1 + dist * 0.12), pan, kind: s.w });
+      if(dist<180)this.audio.shot({gain:.85,pan,kind:s.w,position:this.v1,blocked:this.soundBlocked(this.v1)});
     }
     s.es.forEach((e, i) => {
       const end = this.v2.set(e[0], e[1], e[2]);
@@ -712,10 +732,10 @@ export class Game {
       if(walked>3||dist>42||dist<.2){e.stepMeter=0;continue;}
       e.stepMeter=(e.stepMeter||0)+walked;
       if(e.stepMeter> (t.c===1?.60:Math.hypot(t.vx,t.vz)>6.2?1.20:.86)){e.stepMeter=0;const pan=(dx*Math.cos(this.yaw)-dz*Math.sin(this.yaw))/dist;
-        const blocked=rayWorld(this.map,st.x,st.y+1.3,st.z,dx/dist,(p.y-st.y)/dist,dz/dist,dist)<dist-.4;
-        this.audio.step('grass',{gain:(t.c===1?.32:1)*(blocked?.4:1)/Math.pow(1+dist*.12,2),pan});}
+        const position={x:p.x,y:p.y+.13,z:p.z};
+        this.audio.step('grass',{gain:t.c===1?.32:1,pan,position,blocked:this.soundBlocked(position)});}
     }
-    this._camera(dt, nowMs, this.acc / DT);
+    this._camera(dt, nowMs, this.acc / DT);this.audio.listener(this.camera.position,this.camera.rotation.y,this.camera.rotation.x);
     this.handleFire(nowMs);
     this.world.packs.forEach((g, i) => {
       g.userData.box.rotation.y += dt * 1.6;

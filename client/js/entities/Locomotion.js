@@ -72,3 +72,20 @@ export function solveLeg(hip,ankle,l1=.42,l2=.36){
   const along=(l1*l1-l2*l2+d*d)/(2*d),height=Math.sqrt(Math.max(0,l1*l1-along*along));
   return {knee:{x:hip.x+dx*along+px*height,y:hip.y+dy*along+py*height,z:hip.z+dz*along+pz*height},ankle:{x:hip.x+dx*d,y:hip.y+dy*d,z:hip.z+dz*d}};
 }
+
+// Fixed-length shoulder/elbow/wrist IK with a pose-specific elbow pole.
+export function solveArm(shoulder,wrist,pole,l1=.26,l2=.25){
+  let dx=wrist.x-shoulder.x,dy=wrist.y-shoulder.y,dz=wrist.z-shoulder.z;
+  const raw=Math.hypot(dx,dy,dz);if(raw<1e-6){dx=0;dy=-1;dz=0;}else{dx/=raw;dy/=raw;dz/=raw;}const d=clamp(raw,Math.abs(l1-l2)+.003,l1+l2-.002);
+  let px=pole.x-shoulder.x,py=pole.y-shoulder.y,pz=pole.z-shoulder.z;
+  const proj=px*dx+py*dy+pz*dz;px-=proj*dx;py-=proj*dy;pz-=proj*dz;
+  let n=Math.hypot(px,py,pz);if(n<1e-5){const axis=Math.abs(dx)<.9?[1,0,0]:[0,0,1],dot=axis[0]*dx+axis[2]*dz;px=axis[0]-dot*dx;py=-dot*dy;pz=axis[2]-dot*dz;n=Math.hypot(px,py,pz);}
+  const along=(l1*l1-l2*l2+d*d)/(2*d),h=Math.sqrt(Math.max(0,l1*l1-along*along))/n;
+  return {elbow:{x:shoulder.x+dx*along+px*h,y:shoulder.y+dy*along+py*h,z:shoulder.z+dz*along+pz*h},wrist:{x:shoulder.x+dx*d,y:shoulder.y+dy*d,z:shoulder.z+dz*d}};
+}
+// Hysteresis avoids rapidly changing mesh and animation detail at a threshold.
+export function avatarLOD(distance,previous=0){
+  if(previous===0)return distance>85?2:distance>32?1:0;
+  if(previous===1)return distance<26?0:distance>85?2:1;
+  return distance<26?0:distance<72?1:2;
+}

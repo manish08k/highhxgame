@@ -1,20 +1,24 @@
 """Create original continuous, UV-mapped, skeletal uniform shell. No external assets."""
-import math, struct, json, pathlib
+import math, struct, json, pathlib, sys
+level=int(sys.argv[1]) if len(sys.argv)>1 else 0
+segments_by_level=[44,22,12]
+subdivisions=[3,2,1][level]
 from array import array
 pos=[]; normal=[]; uv=[]; joints=[]; weights=[]; indices=[]
 names=[]; translations=[]
 def bone(name,p):
     names.append(name); translations.append(p); return len(names)-1
 torso=bone('Torso',(0,0,0))
-def rings(profile,center,assign,segments=36):
+def rings(profile,center,assign,segments=None):
     # Smooth profiles at intermediate rings; derive the normals from the actual
     # sculpt rather than using horizontal normals at shoulder/knee transitions.
+    segments=segments or segments_by_level[level]
     base=len(pos)//3
     samples=[]
     for n,(left,right) in enumerate(zip(profile,profile[1:])):
         previous=profile[max(0,n-1)];following=profile[min(len(profile)-1,n+2)]
-        for step in range(2):
-            t=step/2; y=left[0]+(right[0]-left[0])*t
+        for step in range(subdivisions):
+            t=step/subdivisions; y=left[0]+(right[0]-left[0])*t
             values=[]
             for k in range(1,4):
                 a,b=left[k],right[k];m0=(b-previous[k])/(right[0]-previous[0]);m1=(following[k]-a)/(following[0]-left[0]);d=right[0]-left[0]
@@ -71,6 +75,6 @@ doc={'asset':{'version':'2.0','generator':'HIGHHX original uniform rig'},'scene'
 'materials':[{'name':'Woven cloth','pbrMetallicRoughness':{'baseColorFactor':[.32,.36,.29,1],'roughnessFactor':.9,'metallicFactor':0}}],
 'skins':[{'inverseBindMatrices':b,'joints':list(range(2,len(names)+2)),'skeleton':0}],'buffers':[{'byteLength':len(buf)}],'bufferViews':views,'accessors':access}
 js=json.dumps(doc,separators=(',',':')).encode();js+=b' '*(-len(js)%4);buf+=b'\0'*(-len(buf)%4)
-out=pathlib.Path(__file__).resolve().parents[1]/'client/assets/operator-shell.glb'
+out=pathlib.Path(__file__).resolve().parents[1]/('client/assets/operator-shell'+['','-medium','-low'][level]+'.glb')
 out.write_bytes(struct.pack('<4sII',b'glTF',2,12+8+len(js)+8+len(buf))+struct.pack('<I4s',len(js),b'JSON')+js+struct.pack('<I4s',len(buf),b'BIN\0')+buf)
 print(out, out.stat().st_size)

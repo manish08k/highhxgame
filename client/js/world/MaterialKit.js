@@ -26,7 +26,7 @@ export function patternTexture(pattern) {
   const im=g.getImageData(0,0,128,128);
   for(let i=0;i<im.data.length;i+=4){const v=(r()-.5)*(pattern==='brushed'?28:8);for(let j=0;j<3;j++)im.data[i+j]+=v;}
   g.putImageData(im,0,0);
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;cache.set(pattern,t);
+  const t=new THREE.CanvasTexture(c);t.name="hx:"+pattern;t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;cache.set(pattern,t);
   return t;
 }
 export function material(color,pattern=null,opts={}) {

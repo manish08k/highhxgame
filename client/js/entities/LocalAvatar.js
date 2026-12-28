@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {applyTextile} from '../world/CompressedTextures.js';
 import { poseOperator } from './OperatorBody.js';
 import { buildModel, disposeAvatar } from './RemotePlayers.js';
 import { normalizeCosmetics } from '../../shared/cosmetics.js';
@@ -17,8 +18,8 @@ export class LocalAvatar {
     if(key===this.key)return;
     if(this.model){this.model.userData.aim.remove(this.mount);this.scene.remove(this.model);disposeAvatar(this.model);}
     this.key=key;this.model=buildModel(PLAYER_COLORS[this.color??skin.c]??PLAYER_COLORS[skin.c],skin);
-    this.mount=new THREE.Group();this.mount.position.set(.1,-.12,-.35);
-    this.model.userData.aim.add(this.mount);this.model.userData.gun.visible=false;
+    this.mount=new THREE.Group();this.mount.position.set(.075,-.12,-.22);
+    applyTextile(this.model,this.textile);this.model.userData.aim.add(this.mount);this.model.userData.gun.visible=false;
     this.model.visible=false;this.scene.add(this.model);this.weapon=null;
   }
   setWeapon(id,key=this.vm.models[id]?.variantKey){

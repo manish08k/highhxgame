@@ -355,3 +355,37 @@ optional gait input, regional routing and authenticated bracket lifecycle.
 - The island keeps its 286 building layout, with collision-backed courtyard furnishings, additional architectural detail, smaller denser grass, refined trees and crosswalk markings. Shared terrain and collision are authoritative.
 - Client prediction replays unacknowledged inputs from the exact server state; render-only correction eases toward it without moving through a wall. Remote player timing adapts to packet jitter, stale packets are rejected, and lag compensation uses the rendered snapshot time.
 - Deploy the updated client and game server together (expansion protocol revision 6). `npm run test:titan` runs focused locomotion/collision/reconciliation checks; `npm test` runs all regression suites. No paid assets are required.
+
+## Operation NEXUS — browser rendering and animation
+
+- Original 9-joint skinned GLB in high, medium and low detail variants (6,300 /
+  2,185 / 650 uniform vertices). Remote players change geometry and animation
+  sample rates with distance and hysteresis. Close-up facial features, helmet,
+  hands, head aim, blinking and fixed-length arm IK share the operator rig in
+  the lobby and the match. Ground contact is controlled by procedural leg IK;
+  a licensed optional gait clip can influence swing-foot roll without replacing
+  planted feet. No scanned human, downloaded animation or actual mocap is included.
+- Lobby **Motion preview → Sprint**, **Unarmed**, and **View → Portrait** inspect
+  locomotion and face details. Drag the operator to rotate it.
+- Island terrain uses coarse resident tiles with near-detail tiles and spatially
+  batched world objects loaded/unloaded around the camera; the authoritative
+  collision/loot data remains complete. Roads, ocean and coarse terrain remain
+  resident, and only decorative batches may be conservatively occlusion-culled.
+- Original BC1/ETC2 KTX2 textures with full mip chains use native GPU compression
+  when supported. Unsupported GPUs use the existing procedural CanvasTexture.
+  No universal Basis transcoder or paid textures are required.
+- Settings → Game renderer → WebGPU tries actual WebGPU and validates the initial
+  world. On errors the game rebuilds render resources using WebGL and retains
+  the match. WebGL remains the recommended stable default, especially on Safari.
+- A bounded set of HRTF spatial voices handles nearby footsteps, gunfire and
+  explosions with direction, distance and wall muffling. Stereo is the fallback.
+- A real module Web Worker replays large pending-input reconciliation backlogs
+  using the shared movement/collision solver. Small jobs, unsupported browsers,
+  changed map data, and timeouts use the main thread. Server physics stays
+  authoritative and single-threaded.
+- Run `npm run test:nexus` for IK, LOD, chunk, compression, and replay invariants;
+  `npm run test:nexus:load` starts an isolated local server and 50 real Socket.IO
+  clients (override with PLAYERS=20, for example), tests movement acknowledgement,
+  snapshot delivery, isolation, and prints event-loop delay. This brief local
+  test does not certify internet hosting capacity or browser hardware FPS.
+  `npm test` includes the previous regression suites and the new focused checks.

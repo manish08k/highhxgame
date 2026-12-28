@@ -95,8 +95,8 @@ function scaleUV(geo, w, h, d, tile) {
   uv.needsUpdate = true;
 }
 
-export function buildWorld(scene, map, quality,backend='webgl') {
-  if(map.big)return buildIslandWorld(scene,map,quality,backend);
+export function buildWorld(scene, map, quality,backend='webgl',textureKit={}) {
+  if(map.big)return buildIslandWorld(scene,map,quality,backend,textureKit);
   const root = new THREE.Group();
   scene.add(root);
   const tex = makeTextures();

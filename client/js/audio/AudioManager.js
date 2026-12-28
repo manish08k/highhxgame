@@ -8,7 +8,7 @@ export class AudioManager {
       const saved = localStorage.getItem('hx_volume');
       if (saved !== null && Number.isFinite(Number(saved))) this.volume = Math.max(0, Math.min(1, Number(saved)));
     } catch (_) {}
-    this.noise = null;
+    this.noise = null;this.spatialVoices=0;this.listenerPosition={x:0,y:0,z:0};
   }
   init() {
     if (this.ctx) { this.resume(); return; }
@@ -30,15 +30,21 @@ export class AudioManager {
     try { localStorage.setItem('hx_volume', String(this.volume)); } catch (_) {}
   }
 
-  _out(gain = 1, pan = 0) {
-    const g = this.ctx.createGain();
-    g.gain.value = gain;
-    if (this.ctx.createStereoPanner) {
-      const p = this.ctx.createStereoPanner();
-      p.pan.value = Math.max(-1, Math.min(1, pan));
-      g.connect(p); p.connect(this.master);
-    } else g.connect(this.master);
-    return g;
+  listener(position,yaw,pitch){
+    if(!this.ctx)return;this.listenerPosition={x:position.x,y:position.y,z:position.z};const l=this.ctx.listener,f=[-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)],u=[Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch)];
+    if(l.positionX){const t=this.ctx.currentTime;for(const [key,value] of Object.entries({positionX:position.x,positionY:position.y,positionZ:position.z,forwardX:f[0],forwardY:f[1],forwardZ:f[2],upX:u[0],upY:u[1],upZ:u[2]}))l[key].setValueAtTime(value,t);}
+    else{l.setPosition(position.x,position.y,position.z);l.setOrientation(...f,...u);}
+  }
+  _out(gain=1,pan=0,position=null,blocked=false,reference=2){
+    const g=this.ctx.createGain(),nodes=[g];g.gain.value=gain;let tail=g;
+    if(blocked){const f=this.ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=850;g.gain.value*=.55;tail.connect(f);tail=f;nodes.push(f);}
+    const useHRTF=position&&this.ctx.createPanner&&this.spatialVoices<32;
+    if(useHRTF){this.spatialVoices++;
+      const p=this.ctx.createPanner();p.panningModel='HRTF';p.distanceModel='inverse';p.refDistance=reference;p.rolloffFactor=.75;p.maxDistance=180;
+      if(p.positionX){p.positionX.value=position.x;p.positionY.value=position.y;p.positionZ.value=position.z;}else p.setPosition(position.x,position.y,position.z);
+      tail.connect(p);tail=p;nodes.push(p);
+    }else if(this.ctx.createStereoPanner){if(position){const a=this.listenerPosition,d=Math.hypot(position.x-a.x,position.y-a.y,position.z-a.z);g.gain.value*=reference/(reference+.75*Math.max(0,d-reference));}const p=this.ctx.createStereoPanner();p.pan.value=Math.max(-1,Math.min(1,pan));tail.connect(p);tail=p;nodes.push(p);}
+    tail.connect(this.master);setTimeout(()=>{if(useHRTF)this.spatialVoices--;nodes.forEach(n=>{try{n.disconnect();}catch{}});},2200);return g;
   }
   _noise(out, t, dur, type, f0, f1, vol, offset) {
     const n = this.ctx.createBufferSource();
@@ -53,7 +59,7 @@ export class AudioManager {
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     n.connect(f); f.connect(g); g.connect(out);
     n.start(t, offset ?? Math.random() * 0.5);
-    n.stop(t + dur + 0.02);
+    n.stop(t + dur + 0.02);n.onended=()=>{n.disconnect();f.disconnect();g.disconnect();};
   }
   _tone(out, t, f0, f1, dur, vol, type = 'sine') {
     const o = this.ctx.createOscillator();
@@ -64,13 +70,13 @@ export class AudioManager {
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(out);
-    o.start(t); o.stop(t + dur + 0.02);
+    o.start(t); o.stop(t + dur + 0.02);o.onended=()=>{o.disconnect();g.disconnect();};
   }
 
-  shot({ gain = 1, pan = 0, kind = 'ar' } = {}) {
+  shot({ gain = 1, pan = 0, kind = 'ar',position=null,blocked=false } = {}) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const out = this._out(gain, pan);
+    const out = this._out(gain,pan,position,blocked,6);
     if (kind === 'sn') {
       this._noise(out, t, 0.55, 'lowpass', 4500, 150, 1.4);
       this._noise(out, t, 0.08, 'highpass', 2000, 2000, 0.8);
@@ -91,10 +97,10 @@ export class AudioManager {
       this._tone(out, t, 170, 45, 0.11, 0.9);
     }
   }
-  boom({ gain = 1, pan = 0 } = {}) {
+  boom({ gain = 1, pan = 0,position=null,blocked=false } = {}) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const out = this._out(gain, pan);
+    const out = this._out(gain,pan,position,blocked,6);
     this._noise(out, t, 0.9, 'lowpass', 1800, 50, 1.6);
     this._tone(out, t, 80, 18, 0.7, 1.4);
   }
@@ -156,9 +162,9 @@ export class AudioManager {
     const out = this._out(0.4);
     this._tone(out, t, 200, 900, 0.35, 0.5, 'triangle');
   }
-  step(surface='grass',{gain=1,pan=0}={}) {
+  step(surface='grass',{gain=1,pan=0,position=null,blocked=false}={}) {
     if (!this.ctx) return;
-    this._noise(this._out(0.12*gain,pan), this.ctx.currentTime, 0.07, 'lowpass', surface==='road'?1300:500, 150, 0.8);
+    this._noise(this._out(0.12*gain,pan,position,blocked,1.4), this.ctx.currentTime, 0.07, 'lowpass', surface==='road'?1300:500, 150, 0.8);
   }
   matchStart() {
     if (!this.ctx) return;

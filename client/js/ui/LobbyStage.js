@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {prepareCompressedTextures,compressedTexture,applyTextile} from '../world/CompressedTextures.js';
 import { surfaceTexture } from '../world/IslandDetail.js';
 import { LocalAvatar } from '../entities/LocalAvatar.js';
 import { poseOperator } from '../entities/OperatorBody.js';
@@ -81,6 +82,7 @@ export class LobbyStage {
     for(const x of [-.17,.17]){const wing=new THREE.Mesh(new THREE.CylinderGeometry(.075,.075,.025,12),material(0x66797c));wing.position.x=x;drone.add(wing);}
     drone.position.set(.64,1.15,.1);scene.add(drone);this.pet=drone;
     this.vm=new ViewModel(this.skin);this.avatar=new LocalAvatar(scene,this.vm,this.skin);this.avatar.setWeapon(this.weapon);this.avatar.model.visible=true;
+    prepareCompressedTextures(r,"webgl").then(kit=>{this.avatar.textile=compressedTexture(kit,"textile");applyTextile(this.avatar.model,this.avatar.textile);});
   }
   show(host){
     $(host).appendChild($('stageView'));this.active=true;
@@ -102,7 +104,10 @@ export class LobbyStage {
       this.previewCrouch=(this.previewCrouch||0)+((motion==='crouch'?1:0)-(this.previewCrouch||0))*(1-Math.exp(-dt*13));
       const jump=motion==='jump'?((now-this.motionStart)/1000)%1.65:1.5,air=motion==='jump'&&jump<.64;
       m.position.y=air?Math.max(0,7.6*jump-12*jump*jump):0;
-      this.camera.position.y=1.18+(air?m.position.y*.55:0);this.camera.lookAt(0,.85+(air?m.position.y*.55:0),0);
+      const portrait=$('stageFraming').value==='portrait',framing=1-Math.exp(-dt*8),lift=air?m.position.y*.55:0;
+      this.camera.position.y+=((portrait?1.65:1.18)+lift-this.camera.position.y)*framing;
+      this.camera.position.z+=((portrait?1.13:4.8)-this.camera.position.z)*framing;
+      this.focusY=(this.focusY??.85)+((portrait?1.59:.85)+lift-(this.focusY??.85))*framing;this.camera.lookAt(0,this.focusY,0);
       if(this.dust)this.dust.position.y=Math.sin(now*.00019)*.24;
       this.avatar.mount.visible=!gesture&&!unarmed;if(this.pet){this.pet.visible=this.skin.pet!=='none';this.pet.position.y=1.15+Math.sin(now*.004)*.07;this.pet.rotation.y=now*.0005;this.petLight.material.color.setHex(PETS.find(p=>p.id===this.skin.pet)?.color||0x68d3c9);}
       poseOperator(m,{aimPitch:gesture?0:-.20,time:now/1000,emote:gesture,preview:true,speed,vx,vz,dt,sprint,crouch:this.previewCrouch,onGround:!air,relaxed:unarmed,moveX:side,moveZ:-forward,lean:sprint?-.12:0});

@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 // The licensed/creator-supplied asset slot is separate from the procedural fallback.
-let source, cloneRig;const shared=new Set();
+let source, cloneRig;const lodGeometry=[];const shared=new Set();
 export const isShellGeometry=g=>shared.has(g);
 export async function preloadShell(){
   try{
     const [{GLTFLoader},{clone}]=await Promise.all([import('three/addons/loaders/GLTFLoader.js'),import('three/addons/utils/SkeletonUtils.js')]);
     const gltf=await new GLTFLoader().loadAsync(new URL('../../assets/operator-shell.glb',import.meta.url).href);
-    source=gltf.scene;cloneRig=clone;source.traverse(o=>{if(o.geometry)shared.add(o.geometry);});
+    source=gltf.scene;cloneRig=clone;source.traverse(o=>{if(o.geometry){shared.add(o.geometry);lodGeometry[0]=o.geometry;}});
+    await Promise.allSettled(['medium','low'].map(async(name,index)=>{
+      const asset=await new GLTFLoader().loadAsync(new URL('../../assets/operator-shell-'+name+'.glb',import.meta.url).href);
+      asset.scene.traverse(o=>{if(o.isSkinnedMesh){shared.add(o.geometry);lodGeometry[index+1]=o.geometry;}});
+    }));
     return true;
   }catch(err){console.warn('Using legacy operator shell:',err);return false;}
 }
@@ -29,3 +33,5 @@ export function syncShell(model){
   const b=a.shell.bones;copyRelative(b.get('Torso'),a.upper,inverse);
   for(let i=0;i<2;i++){const suffix=i===0?'L':'R';copyRelative(b.get('Thigh_'+suffix),a.legs[i],inverse);copyRelative(b.get('Shin_'+suffix),a.knees[i],inverse);copyRelative(b.get('UpperArm_'+suffix),a.arms[i].u,inverse,.26);copyRelative(b.get('Forearm_'+suffix),a.arms[i].f,inverse,.25);}
 }
+
+export function setShellLOD(model,level){const s=model.userData.shell;if(!s)return;const geometry=lodGeometry[level]||lodGeometry[0];if(geometry)s.shell.traverse(o=>{if(o.isSkinnedMesh)o.geometry=geometry;});}
