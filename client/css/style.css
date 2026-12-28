@@ -334,3 +334,11 @@ body[data-hud=large] #hud{font-size:19px}body[data-hud=large] #minimap{width:230
 .bracket-duel{border:1px solid #435b67;background:#122832;padding:12px;margin-bottom:12px;display:grid;gap:7px}
 .bracket-duel strong{color:#e4c67e}
 @media(max-width:600px){.replay-layout{grid-template-columns:1fr}.replay-layout aside{max-height:100px;overflow:auto}}
+
+/* Operator motion lab is live in both lobby hosts; no match is needed. */
+.hq-motion{position:absolute;right:18px;top:20px;z-index:3;width:140px;display:grid;gap:6px;padding:10px;background:#111d25d9;border:1px solid #647f8366;color:#d5dedb}
+.hq-motion label{font-size:10px;letter-spacing:.09em;font-weight:700;color:#a8c9c0}
+.hq-motion select{width:100%;font:inherit;font-size:13px;background:#172a30;color:#f0f4f2;border:1px solid #526d71;padding:7px}
+.hq-motion-check{display:flex;flex-direction:row;align-items:center;gap:6px;letter-spacing:0!important}.hq-motion-check input{accent-color:#d9b56f;width:13px;height:13px}
+@media(max-width:1100px){.hq-motion{top:108px;right:10px;width:116px;padding:7px}}
+@media(max-width:760px){.hq-motion{top:95px;right:10px}}

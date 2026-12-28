@@ -264,6 +264,19 @@ export function buildIsland(map) {
   for(const side of [-1,1])box(8+side*6.8,-216,.5,48,3.3,13,'housewall',0x7a8077);
   for(const z of [-230,-202])box(3,z,1.8,1.2,1.1,13,'warehousecrate',0x7c8369);
   map.houses.push({x:8,z:-216,w:12,d:48,h:3.2,y:13,color:0x68716c,kind:'bunker'});
+  // Collision-backed courtyard/street furnishings. Clear building openings,
+  // entrances, road shoulders, spawn paths and existing geometry.
+  for(let i=0;i<map.houses.length;i++){
+    const h=map.houses[i];if(h.kind==='bunker'||i%4)continue;
+    for(const side of [-1,1]){
+      const x=h.x+side*(h.w/2+.83),z=h.z-h.d*.31,y=islandHeight(x,z);
+      const planter=h.kind!=='industrial'&&i%8===0,w=.65,d=planter?1.25:1.5,height=planter?.68:.5;
+      if(roadClearance(x,z)<1.5||Math.abs(y-h.y)>.35||
+        map.spawns.some(([a,b])=>Math.hypot(a-x,b-z)<2.1)||
+        map.colliders.some(b=>x+w/2+.22>b.minX&&x-w/2-.22<b.maxX&&z+d/2+.22>b.minZ&&z-d/2-.22<b.maxZ&&y+height>b.minY&&y<b.maxY))continue;
+      box(x,z,w,d,height,y,planter?'planter':'streetbench',planter?0x8c8c79:0x625845);
+    }
+  }
   // Guarantee every starting region has loot. No dynamic map asset downloads.
   map.packs=[];map.loot=[];
   for(const p of LOCATIONS) {

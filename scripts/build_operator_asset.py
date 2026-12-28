@@ -6,18 +6,36 @@ names=[]; translations=[]
 def bone(name,p):
     names.append(name); translations.append(p); return len(names)-1
 torso=bone('Torso',(0,0,0))
-def rings(profile,center,assign,segments=28):
+def rings(profile,center,assign,segments=36):
+    # Smooth profiles at intermediate rings; derive the normals from the actual
+    # sculpt rather than using horizontal normals at shoulder/knee transitions.
     base=len(pos)//3
-    for j,(y,rx,rz,zc) in enumerate(profile):
+    samples=[]
+    for n,(left,right) in enumerate(zip(profile,profile[1:])):
+        previous=profile[max(0,n-1)];following=profile[min(len(profile)-1,n+2)]
+        for step in range(2):
+            t=step/2; y=left[0]+(right[0]-left[0])*t
+            values=[]
+            for k in range(1,4):
+                a,b=left[k],right[k];m0=(b-previous[k])/(right[0]-previous[0]);m1=(following[k]-a)/(following[0]-left[0]);d=right[0]-left[0]
+                v=(2*t**3-3*t*t+1)*a+(t**3-2*t*t+t)*d*m0+(-2*t**3+3*t*t)*b+(t**3-t*t)*d*m1
+                values.append(max(.002,v) if k<3 else v)
+            samples.append((y,*values))
+    samples.append(profile[-1])
+    def point(j,i):
+        y,rx,rz,zc=samples[j];a=2*math.pi*i/segments
+        wrinkle=1+(.021*math.sin(4*a+37*y)+.007*math.sin(9*a-63*y))*math.sin(math.pi*j/(len(samples)-1))
+        return (center[0]+rx*math.cos(a)*wrinkle,center[1]+y,center[2]+zc+rz*math.sin(a)*wrinkle)
+    for j,(y,*_) in enumerate(samples):
         for i in range(segments+1):
-            a=2*math.pi*i/segments
-            ca,sa=math.cos(a),math.sin(a)
-            wrinkle=1+.028*math.sin(4*a+37*y)*math.sin(math.pi*j/(len(profile)-1))
-            pos.extend((center[0]+rx*ca*wrinkle,center[1]+y,center[2]+zc+rz*sa*wrinkle))
-            nx,nz=ca/max(rx,.001),sa/max(rz,.001); length=math.hypot(nx,nz)
-            normal.extend((nx/length,0,nz/length)); uv.extend((i/segments,j/(len(profile)-1)))
-            a,b,t=assign(y); joints.extend((a,b,0,0));weights.extend((1-t,t,0,0))
-    for j in range(len(profile)-1):
+            pos.extend(point(j,i))
+            p,q=point(max(0,j-1),i),point(min(len(samples)-1,j+1),i)
+            r,s=point(j,i-1),point(j,i+1)
+            ux,uy,uz=(q[k]-p[k] for k in range(3));vx,vy,vz=(s[k]-r[k] for k in range(3))
+            nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx;length=math.sqrt(nx*nx+ny*ny+nz*nz) or 1
+            normal.extend((nx/length,ny/length,nz/length));uv.extend((i/segments,j/(len(samples)-1)))
+            a,b,t=assign(y);t=t*t*(3-2*t);joints.extend((a,b,0,0));weights.extend((1-t,t,0,0))
+    for j in range(len(samples)-1):
         for i in range(segments):
             a=base+j*(segments+1)+i;b=a+segments+1
             indices.extend((a,b,a+1,a+1,b,b+1))

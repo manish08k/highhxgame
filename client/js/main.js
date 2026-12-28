@@ -262,7 +262,7 @@ async function deploy() {
   $('joinBtn').disabled = true;
   try {
     const res = await net.join(name, team, token, skin);
-    if(res.expansionRevision!==5||(res.mode==='br'&&res.mapRevision!==3)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
+    if(res.expansionRevision!==6||(res.mode==='br'&&res.mapRevision!==3)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
     stage.stop();ui.screen(null);
     await new Game({ net, ui, audio }).start({...res,skin:res.skin||skin});
   } catch (err) {

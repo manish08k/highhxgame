@@ -22,6 +22,11 @@ function blocked(s, h, map) {
   return false;
 }
 
+// Render corrections must never show the player inside a solid wall.
+export function isPlayerClear(s,map=DEFAULT_MAP){
+  return !blocked(s,STANCE[s.stance|0].h,map)&&s.y>=Math.max(0,groundAt(map,s.x,s.z))-.035;
+}
+
 // Eye position (prone eyes sit slightly ahead of the feet)
 export function eyeOf(s, out = { x: 0, y: 0, z: 0 }) {
   const st = STANCE[s.stance | 0];
@@ -130,20 +135,32 @@ export function stepPlayer(s, inp, dt = DT, map = DEFAULT_MAP) {
   s.vy -= PLAYER.gravity * dt;
 
   if(map.big&&groundAt(map,s.x,s.z)<0){s.vx*=.48;s.vz*=.48;}
-  const oldFloor=Math.max(0,groundAt(map,s.x,s.z)), wasGround=s.onGround;
-  // Resolve horizontal movement without teleporting through walls. Step only onto
-  // genuinely low ledges with sufficient headroom; stationary contacts never push.
-  for(const [axis,vel] of [['x','vx'],['z','vz']]){
-    const old=s[axis],previousY=s.y;
-    if(Math.abs(s[vel])<EPS)continue;
-    s[axis]+=s[vel]*dt;
-    const gy=Math.max(0,groundAt(map,s.x,s.z));
-    if(wasGround&&Math.abs(previousY-oldFloor)<.25&&Math.abs(gy-oldFloor)<.8)s.y=gy;
-    if(blocked(s,h,map)){
-      const hits=[...nearbyBoxes(map,s.x,s.z,R+.15)].filter(b=>overlaps(s,b,h));
-      const top=Math.max(...hits.map(b=>b.maxY));
-      if(wasGround&&top>=s.y&&top-s.y<=.31){s.y=top;if(!blocked(s,h,map))continue;}
-      s[axis]=old;s.y=previousY;s[vel]=0;
+  const wasGround=s.onGround;
+  // Conservatively subdivide horizontal sweeps. Use actual displacement and
+  // preserve the free axis at contact instead of bouncing or teleporting.
+  const n=Math.max(1,Math.ceil(Math.hypot(s.vx,s.vz)*dt/(R*.42))),sub=dt/n;
+  for(let part=0;part<n;part++){
+    for(const [axis,vel] of [['x','vx'],['z','vz']]){
+      const old=s[axis],previousY=s.y,oldFloor=Math.max(0,groundAt(map,s.x,s.z)),delta=s[vel]*sub;
+      if(Math.abs(delta)<EPS)continue;
+      s[axis]+=delta;
+      const gy=Math.max(0,groundAt(map,s.x,s.z));
+      if(wasGround&&Math.abs(previousY-oldFloor)<.25){
+        const rise=gy-oldFloor,maxRise=.065+Math.abs(delta)*.90;
+        if(rise>maxRise){s[axis]=old;s[vel]=0;continue;}
+        if(rise>=-maxRise)s.y=gy;
+      }
+      if(blocked(s,h,map)){
+        const hits=[...nearbyBoxes(map,s.x,s.z,R+.15)].filter(b=>overlaps(s,b,h));
+        const top=Math.max(...hits.map(b=>b.maxY));
+        if(wasGround&&top>=s.y&&top-s.y<=.31){s.y=top;if(!blocked(s,h,map))continue;}
+        // Find the exact safe contact rather than losing an entire movement tick.
+        s.y=previousY;let lo=0,hi=1;
+        if(!blocked({...s,[axis]:old},h,map)){
+          for(let i=0;i<7;i++){const mid=(lo+hi)/2;s[axis]=old+delta*mid;if(blocked(s,h,map))hi=mid;else lo=mid;}
+        }
+        s[axis]=old+delta*lo;s[vel]=0;
+      }
     }
   }
   const prevY=s.y,ground=Math.max(0,groundAt(map,s.x,s.z));

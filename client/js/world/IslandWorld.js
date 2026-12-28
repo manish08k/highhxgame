@@ -132,7 +132,7 @@ export function buildIslandWorld(scene,map,quality='high',backend='webgl') {
   roadMesh(shoulders,shoulderIx,mat(0x9a8b6b,{side:THREE.DoubleSide,map:asphalt}),1);
   roadMesh(roadPos,roadIdx,mat(0x575c60,{side:THREE.DoubleSide,map:asphalt}),2);
   const pavement=[],interior=[],trim=[],roofs=[],build=[],roofBuild=[],facades=[],furniture=[],furnitureDetail=[];
-  const breakables=new Map(),breakGroups=new Map();
+  const breakables=new Map(),breakGroups=new Map(),courtyards=[],planterLeaves=[];
   for(const b of map.colliders){
     if(b.breakId){
       const x=(b.minX+b.maxX)/2,z=(b.minZ+b.maxZ)/2;
@@ -141,6 +141,15 @@ export function buildIslandWorld(scene,map,quality='high',backend='webgl') {
       breakGroups.get(key).push({id:b.breakId,x,z,y:(b.minY+b.maxY)/2,w:b.maxX-b.minX,h:b.maxY-b.minY,d:b.maxZ-b.minZ,color:b.color});continue;
     }
     if(b.type==='trunk'||b.type==='rock')continue;
+    if(b.type==='planter'||b.type==='streetbench'){
+      const x=(b.minX+b.maxX)/2,z=(b.minZ+b.maxZ)/2,y=(b.minY+b.maxY)/2,w=b.maxX-b.minX,d=b.maxZ-b.minZ,h=b.maxY-b.minY;
+      courtyards.push({x,y,z,w,h,d,color:b.color});
+      if(b.type==='planter'){
+        courtyards.push({x,y:b.maxY-.005,z,w:w*.87,h:.018,d:d*.83,color:0x534d3e});
+        if(quality!=='low')for(let j=0;j<5;j++)planterLeaves.push({x:x+(j-2)*.19,y:b.maxY+.10,z:z+Math.sin(j*2.7)*.12,w:.16,h:.12,d:.14,color:[0x678249,0x879b5b,0x536b37][j%3]});
+      }else for(let j=0;j<4;j++)courtyards.push({x,y:b.maxY+.005,z:z+(j-1.5)*d/4,w:w*.96,h:.025,d:d/4-.025,color:0xb29b73});
+      continue;
+    }
     if(b.type==='streetlamp'){
       const x=(b.minX+b.maxX)/2,z=(b.minZ+b.maxZ)/2,y=b.maxY;
       trim.push({x:x+.32,y:y-.08,z,w:.77,h:.10,d:.10,color:0x536564});
@@ -153,6 +162,11 @@ export function buildIslandWorld(scene,map,quality='high',backend='webgl') {
       if(b.type==='sofa'){furnitureDetail.push({x,y:b.maxY+.23,z:z+d*.36,w:w,h:.48,d:.20,color:0x52635d},{x:x-w*.43,y:b.maxY+.13,z,w:.24,h:.26,d,color:0x52635d},{x:x+w*.43,y:b.maxY+.13,z,w:.24,h:.26,d,color:0x52635d});}
       if(b.type==='fridge')furnitureDetail.push({x:x+w*.30,y:y+.26,z:z-d*.51,w:.04,h:.35,d:.05,color:0x66736f},{x,y:b.minY+h*.67,z:z-d*.51,w:w*.96,h:.025,d:.025,color:0x616b6a});
       if(b.type==='counter')for(const sign of [-1,1])furnitureDetail.push({x:x+sign*w*.23,y:b.minY+h*.55,z:z-d/2-.015,w:w*.44,h:h*.72,d:.035,color:0x9b927d},{x:x+sign*w*.23,y:b.minY+h*.70,z:z-d/2-.04,w:.16,h:.035,d:.035,color:0xc8c9bb});
+      if(b.type==='desk'||b.type==='counter'){
+        // Small surface items sit on existing furniture only; never block a doorway.
+        for(let j=0;j<3;j++)furnitureDetail.push({x:x-w*.30+j*.085,y:b.maxY+.09,z:z+d*.22,w:.071,h:.045,d:.16,color:[0x667b84,0xad9e79,0x996d54][j]});
+      }
+      if(b.type==='shelf'){for(let j=0;j<5;j++)furnitureDetail.push({x:x-w*.38+j*w*.17,y:b.minY+h*.52,z:z+d*.51,w:w*.14,h:h*.22,d:.028,color:[0x918d65,0x5c7b85,0x997153,0x626f57,0xb4a68d][j]});}
       if(b.type==='desk'||b.type==='counter')furnitureDetail.push({x,y:b.maxY+.055,z,w:w+.08,h:.11,d:d+.09,color:0x8b7251});
       if(b.type==='shelf'||b.type==='warehousecrate')for(let i=0;i<3;i++)furnitureDetail.push({x,y:b.minY+h*(i+.5)/3,z:z+d/2+.025,w:w*.87,h:.05,d:.06,color:0xb1a18a});
       continue;
@@ -189,6 +203,13 @@ export function buildIslandWorld(scene,map,quality='high',backend='webgl') {
       facades.push({x:h.x+k*h.w*.27,y:h.y+h.h+1.8,z:h.z+side*(h.d/2+.20),w:k===0?.6:1.2,h:1.15,d:.06,color:0x304b54});
       trim.push({x:h.x+k*h.w*.27,y:h.y+h.h+1.18,z:h.z+side*(h.d/2+.23),w:1.35,h:.11,d:.16,color:0xb7b7a5});
     }
+    // Door-side hardware, sun-faded lower foundation, fascia and decorative plates
+    // all hug the authoritative wall, not the traversable opening.
+    const plateX=h.x+(h.door||2.5)/2+.49;
+    trim.push({x:plateX,y:h.y+2.22,z:h.z+h.d/2+.19,w:.25,h:.16,d:.055,color:0x364d54},
+      {x:h.x-h.w*.36,y:h.y+.26,z:h.z+h.d/2+.18,w:h.w*.21,h:.37,d:.028,color:0x8f8776},
+      {x:h.x+h.w*.36,y:h.y+.26,z:h.z+h.d/2+.18,w:h.w*.21,h:.37,d:.028,color:0x8f8776});
+    if(h.style==='warehouse')for(let j=0;j<5;j++)trim.push({x:h.x-h.w*.43+j*h.w*.086,y:h.y+h.h-.64,z:h.z+h.d/2+.19,w:.06,h:.8,d:.035,color:0x647276});
     if(h.style==='market')trim.push({x:h.x+h.w*.26,y:h.y+2.55,z:h.z+h.d/2+.25,w:2.3,h:.45,d:.09,color:0xe7c897});
     roofs.push({x:h.x+h.w*.3,y:h.y+h.h+.6,z:h.z+h.d*.25,w:1.1,h:.6,d:1.1,color:0x5b635e});
   }
@@ -202,6 +223,8 @@ export function buildIslandWorld(scene,map,quality='high',backend='webgl') {
   natureChunks(root,boxGeo.clone(),mat(0xffffff),trim);
   natureChunks(root,boxGeo.clone(),tiledMaterial('wall',3.5,backend),facades);
   natureChunks(root,boxGeo.clone(),mat(0xffffff),roofs,true);
+  natureChunks(root,boxGeo.clone(),mat(0xffffff),courtyards,true);
+  natureChunks(root,irregularGeometry(new THREE.IcosahedronGeometry(1,1),.25,30),mat(0xffffff),planterLeaves);
   const ladderParts=[];for(const l of map.ladders||[]){for(const x of [-.38,.38])ladderParts.push({x:l.x+x,y:(l.bottom+l.top)/2,z:l.z,w:.065,h:l.top-l.bottom,d:.065,color:0xb3b7ad});for(let y=l.bottom+.3;y<l.top;y+=.36)ladderParts.push({x:l.x,y,z:l.z,w:.76,h:.055,d:.075,color:0xb3b7ad});}instances(root,boxGeo.clone(),mat(0xffffff,{metalness:.28}),ladderParts);
   // Airfield runway and markings.
   const air=map.locations.find(p=>p.kind==='airfield');
@@ -220,6 +243,14 @@ export function buildIslandWorld(scene,map,quality='high',backend='webgl') {
   }
   roadMesh(lane,laneIx,mat(0xd3caa3,{side:THREE.DoubleSide}),4);
 
+  // Painted stop lines and pedestrian crossings conform to the actual road mesh.
+  const crossing=[],crossIx=[];
+  for(const road of map.roads){if(road.width!==6)continue;
+    const [[ax,az],[bx,bz]]=road,dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);if(len<16)continue;
+    const ux=dx/len,uz=dz/len;
+    for(const t of [6,len-6]){const X=ax+ux*t,Z=az+uz*t;for(let j=-2;j<=2;j++)strip(X-ux*.8-uz*j*.90,Z-uz*.8+ux*j*.90,X+ux*.8-uz*j*.90,Z+uz*.8+ux*j*.90,.37,crossing,crossIx,.067);}
+  }
+  roadMesh(crossing,crossIx,mat(0xcbd0c8,{side:THREE.DoubleSide}),5);
   const trunks=[],pines=[],oak=[],rocks=[],leaves=[];
   for(const p of map.nature){
     let {x,y,z,s,rot,kind}=p;
@@ -227,11 +258,11 @@ export function buildIslandWorld(scene,map,quality='high',backend='webgl') {
     trunks.push({x,y:y+2.4*s,z,w:.36*s,h:4.8*s,d:.36*s,rot,color:0x746047});
     if(kind==='pine'){for(let i=0;i<3;i++)pines.push({x,y:y+(3.6+i*1.3)*s,z,w:(2.4-i*.48)*s,h:3.3*s,d:(2.4-i*.48)*s,rot,color:[0x3d6940,0x517b40,0x62864a][i]});}
     else if(kind==='palm'){for(let i=0;i<6;i++){let a=rot+i*Math.PI/3;leaves.push({x:x+Math.cos(a)*1.4*s,y:y+4.95*s,z:z+Math.sin(a)*1.4*s,w:2.5*s,h:.22*s,d:.48*s,rot:-a,color:0x628b42});}}
-    else{for(let i=0;i<5;i++){const a=rot+i*1.256;oak.push({x:x+Math.cos(a)*1.05*s,y:y+(4.7+Math.sin(i*2)*.6)*s,z:z+Math.sin(a)*1.05*s,w:1.7*s,h:1.5*s,d:1.8*s,rot:a,color:[0x436c38,0x648747,0x7b9851,0x57763c,0x6b873e][i]});}}
+    else{for(let i=0;i<6;i++){const a=rot+i*1.256,r=i===5?0:1.02;oak.push({x:x+Math.cos(a)*r*s,y:y+(i===5?5.65:4.7+Math.sin(i*2)*.6)*s,z:z+Math.sin(a)*r*s,w:1.65*s,h:1.65*s,d:1.73*s,rot:a,color:[0x436c38,0x648747,0x7b9851,0x57763c,0x6b873e,0x759550][i]});}}
   }
   natureChunks(root,new THREE.CylinderGeometry(.66,1,1,10),mat(0xffffff,{roughness:1}),trunks,quality==='high'||quality==='ultra');
-  natureChunks(root,irregularGeometry(new THREE.ConeGeometry(1,1,13,4),.48,38),mat(0xffffff,{roughness:1}),pines,quality==='high'||quality==='ultra');
-  natureChunks(root,irregularGeometry(new THREE.IcosahedronGeometry(1,1),.30,29),mat(0xffffff,{roughness:1}),oak,quality==='high'||quality==='ultra');
+  natureChunks(root,irregularGeometry(new THREE.ConeGeometry(1,1,17,5),.34,38),mat(0xffffff,{roughness:1}),pines,quality==='high'||quality==='ultra');
+  natureChunks(root,irregularGeometry(new THREE.IcosahedronGeometry(1,quality==='ultra'?2:1),.22,29),mat(0xffffff,{roughness:1}),oak,quality==='high'||quality==='ultra');
   natureChunks(root,irregularGeometry(new THREE.DodecahedronGeometry(1,1),.46,22),mat(0xffffff,{roughness:1}),rocks,quality==='high'||quality==='ultra');
   natureChunks(root,new THREE.SphereGeometry(1,6,4),mat(0xffffff),leaves);
   const scrub=[],rand=seeded(49);

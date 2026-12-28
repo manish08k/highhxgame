@@ -15,7 +15,7 @@ export class Network {
   _ping() {
     if (!this.socket.connected) return;
     const t = performance.now();
-    this.socket.emit('latency', () => { this.rtt = Math.round(performance.now() - t); });
+    this.socket.timeout(4000).emit('latency', (err) => { if(!err)this.rtt = Math.round(performance.now() - t); });
   }
   _ack(evt, data) {
     return new Promise((resolve, reject) => {
@@ -49,7 +49,7 @@ export class Network {
       });
     });
   }
-  sendInputs(arr) { this.socket.emit('inputs', arr); }
-  shoot(data) { this.socket.emit('shoot', data); }
+  sendInputs(arr) { if(this.socket.connected)this.socket.emit('inputs', arr.slice(-12)); }
+  shoot(data) { if(this.socket.connected)this.socket.emit('shoot', data); }
   reload() { this.socket.emit('reload'); }
 }

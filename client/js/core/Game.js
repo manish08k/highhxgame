@@ -1,3 +1,4 @@
+import {SnapshotClock} from '../net/SnapshotClock.js';
 import {createRenderer} from './RendererFactory.js';
 import {rememberReplay,replayViewer} from '../ui/ReplayView.js';
 import { matchMap } from '../../shared/maps.js';
@@ -38,7 +39,7 @@ export class Game {
     this.matchState = 'playing';
     this.reloading = false; this.reloadEnd = 0; this.nextShotAt = 0;
     this.outbox = []; this.acc = 0; this.last = performance.now();
-    this.snapT = 0; this.snapLocal = 0;this.replayFrames=[];this.highlightLog=[]; this.running = false;
+    this.snapT = 0; this.snapLocal = 0;this.snapshotClock=new SnapshotClock();this.replayFrames=[];this.highlightLog=[]; this.running = false;
     this.killerId = null; this.deathPos = new THREE.Vector3(); this.deathAt = 0;
     this.stepDist = 0; this.fpsFrames = 0; this.fpsT = 0; this.fps = 0; this.frameN = 0;
     this.sprinting = false; this.ads = false; this.proneToggle = false;
@@ -156,7 +157,7 @@ export class Game {
     this.running = true;
     if(this.rendererBackend==='webgpu'){const device=r.backend.device;device.lost.then(info=>this.fallbackRenderer(info.message||'GPU device lost'));device.addEventListener('uncapturederror',e=>this.fallbackRenderer(e.error?.message||'GPU validation error'));}
     this.last = performance.now();
-    requestAnimationFrame(this.frame);
+    this.raf=requestAnimationFrame(this.frame);
   }
 
   fallbackRenderer(reason){
@@ -416,7 +417,7 @@ export class Game {
     });
     // Connection drop: the server keeps our player for 60 s; resume the session automatically.
     n.on('disconnect', (reason) => {
-      this.running = false;
+      this.running = false;cancelAnimationFrame(this.raf);this.outbox.length=0;
       this.input.mouseDown = false;
       ui.showDisconnected(`Reconnecting… (${reason})`);
     });
@@ -446,15 +447,16 @@ export class Game {
     this.ui.setTeamScore(r.tk, this.mode === 'tdm');
     this.ui.setHealth(this.hp);
     this.ui.hideDisconnected();
-    this.outbox = []; this.acc = 0; this.snapT = 0;
+    this.outbox = []; this.acc = 0; this.snapT = 0;this.snapshotClock.reset();for(const e of this.remote.map.values()){e.buf.length=0;e.view=null;delete e.model.userData.locomotion;}
     this.running = true;
     this.last = performance.now();
-    requestAnimationFrame(this.frame);
+    this.raf=requestAnimationFrame(this.frame);
   }
 
-  serverNow() { return this.snapT ? this.snapT + (performance.now() - this.snapLocal) : Date.now(); }
+  serverNow() { return this.snapshotClock.now(performance.now()); }
 
   onSnap(s) {
+    if(!this.snapshotClock.receive(s.t,performance.now()))return;
     if(this.alive){this.replayFrames.push({t:s.t,p:s.p.map(e=>({...e}))});while(this.replayFrames.length&&this.replayFrames[0].t<s.t-3000)this.replayFrames.shift();}
     this.snapT = s.t; this.snapLocal = performance.now();
     this.matchState = s.m.s;
@@ -585,7 +587,7 @@ export class Game {
     this.nextShotAt = now + 60000 / w.rpm + 4;
     const aim=this.thirdActive&&this.aim?this.aim:{yaw:this.yaw,pitch:this.pitch};
     const yaw = Math.round(aim.yaw * 1e4) / 1e4, pitch = Math.round(aim.pitch * 1e4) / 1e4;
-    this.net.shoot({ t: Math.round(this.serverNow() - INTERP_DELAY_MS), yaw, pitch, ads: this.ads });
+    this.net.shoot({ t: Math.round(Number.isFinite(this.snapshotClock.rendered)?this.snapshotClock.rendered:this.serverNow() - INTERP_DELAY_MS), yaw, pitch, ads: this.ads });
     this.vm.shoot();
     this.audio.shot({ gain: 0.9, kind: w.id });
     this.camKick = Math.min(0.12, this.camKick + w.camKick * (this.ads ? 0.6 : 1) + Math.random() * 0.004);
@@ -615,7 +617,7 @@ export class Game {
     this.thirdActive=false;this.aim=null;
     let label=this.viewMode.toUpperCase()+' [V]';
     if (this.alive) {
-      this.local.renderPos(alpha, this.rp);
+      this.local.tickVisual(dt);this.local.renderPos(Math.max(0,Math.min(1,alpha)), this.rp);
       const st=this.local.state,s=this.tmpS;
       s.x=this.rp.x;s.y=this.rp.y;s.z=this.rp.z;s.yaw=this.yaw;s.stance=st.stance;
       const e=eyeOf(s,this.eyeT);
@@ -645,7 +647,7 @@ export class Game {
         this.boom=Infinity;
         if(this.viewMode==='tpp')label=this.ads?'FPP · AIMING':'FPP · INSPECTING';
       }
-      this.avatar.update(st,s,this.yaw,this.aim?.pitch??this.pitch,dt,now,{visible:(this.thirdActive||!!st.drop)&&!st.vehicle&&!st.plane,drop:!!st.drop,armed:!st.climb&&!st.swim&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId]),sprint:this.sprinting,reloading:this.reloading,reloadT:this.reloading?1-(this.reloadEnd-now)/this.weapon.reloadMs:0,weapon:this.weaponId,aimYaw:this.aim?.yaw??this.yaw});
+      this.avatar.update(st,s,this.yaw,this.aim?.pitch??this.pitch,dt,now,{visible:(this.thirdActive||!!st.drop)&&!st.vehicle&&!st.plane,drop:!!st.drop,armed:!st.climb&&!st.swim&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId]),sprint:this.sprinting,reloading:this.reloading,reloadT:this.reloading?1-(this.reloadEnd-now)/this.weapon.reloadMs:0,weapon:this.weaponId,aimYaw:this.aim?.yaw??this.yaw,map:this.map});
     } else {
       if(this.replay&&now-this.replay.start<2500){
         const frames=this.replay.frames,t=frames[0].t+(frames.at(-1).t-frames[0].t)*(now-this.replay.start)/2500;const f=frames.find(f=>f.t>=t)||frames.at(-1),me=f.p.find(p=>p.i===this.me.id);
@@ -684,7 +686,7 @@ export class Game {
 
   frame = (nowMs) => {
     if (!this.running) return;
-    requestAnimationFrame(this.frame);
+    this.raf=requestAnimationFrame(this.frame);
     const dt = Math.min(0.1, (nowMs - this.last) / 1000);
     this.last = nowMs;
 
@@ -700,7 +702,7 @@ export class Game {
     this.sprinting = this.alive && this.input.locked && st.stance === 0 && (k.has('ShiftLeft') || k.has('ShiftRight')) && k.has('KeyW') && speed > 6;
     this.ads = this.alive && !st.vehicle&&!st.swim&&!st.climb&&!this.downed&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId])&&!st.drop && this.input.locked && this.matchState === 'playing' && (this.input.rightDown||this.input.padAim) && !this.reloading && !this.sprinting;
 
-    this.remote.update(this.serverNow() - INTERP_DELAY_MS, dt, nowMs,this.camera.position);
+    this.remote.update(this.snapshotClock.render(nowMs), dt, nowMs,this.camera.position,this.map);
     this.effects.update(dt);
     // Footsteps follow actual interpolated travel, never stationary animation.
     for(const e of this.remote.map.values()){
@@ -709,7 +711,7 @@ export class Game {
       const walked=Math.hypot(p.x-prev.x,p.z-prev.z),dx=p.x-st.x,dz=p.z-st.z,dist=Math.hypot(dx,dz,p.y-st.y);
       if(walked>3||dist>42||dist<.2){e.stepMeter=0;continue;}
       e.stepMeter=(e.stepMeter||0)+walked;
-      if(e.stepMeter> (t.c===1?1.6:2.2)){e.stepMeter=0;const pan=(dx*Math.cos(this.yaw)-dz*Math.sin(this.yaw))/dist;
+      if(e.stepMeter> (t.c===1?.60:Math.hypot(t.vx,t.vz)>6.2?1.20:.86)){e.stepMeter=0;const pan=(dx*Math.cos(this.yaw)-dz*Math.sin(this.yaw))/dist;
         const blocked=rayWorld(this.map,st.x,st.y+1.3,st.z,dx/dist,(p.y-st.y)/dist,dz/dist,dist)<dist-.4;
         this.audio.step('grass',{gain:(t.c===1?.32:1)*(blocked?.4:1)/Math.pow(1+dist*.12,2),pan});}
     }
@@ -729,7 +731,7 @@ export class Game {
 
     if (this.alive && st.onGround && speed > 1 && st.stance === 0 && this.matchState === 'playing') {
       this.stepDist += speed * dt;
-      if (this.stepDist > (this.sprinting ? 2.1 : 2.6)) { this.stepDist = 0; this.audio.step(this.map.big&&this.map.roads&&this.map.roads.some(([[ax,az],[bx,bz]])=>{const dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((st.x-ax)*dx+(st.z-az)*dz)/(dx*dx+dz*dz)));return Math.hypot(st.x-ax-t*dx,st.z-az-t*dz)<5;})?'road':'grass'); }
+      if (this.stepDist > (this.sprinting ? 1.26 : .90)) { this.stepDist = 0; this.audio.step(this.map.big&&this.map.roads&&this.map.roads.some(([[ax,az],[bx,bz]])=>{const dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((st.x-ax)*dx+(st.z-az)*dz)/(dx*dx+dz*dz)));return Math.hypot(st.x-ax-t*dx,st.z-az-t*dz)<5;})?'road':'grass'); }
     }
 
     // HUD

@@ -347,3 +347,11 @@ server must be redeployed together (join protocol revision 5).
 Run `npm run test:zenith` for navigation, replay/export, GLB validation and
 optional gait input, regional routing and authenticated bracket lifecycle.
 `npm test` also runs all previous Apex and gameplay tests.
+
+## Operation TITAN — movement and presentation
+
+- Both the lobby and in-match operators use the same original skinned uniform, smoother facial sculpt, and directional locomotion. The two-bone leg solver plants boots against reachable terrain/floors and drives strides by distance travelled. Walk, sprint, crouch walk, strafe and backpedal are supported; transitions blend into jumping, sliding, climbing and deployment poses. This is procedural animation (the existing optional licensed gait import is retained), not motion-capture data.
+- In the lobby select **Motion preview** to inspect Idle, Walk, Sprint, Side step, Backpedal, Crouch walk and Jump. Turn on **Unarmed** to see arm swing, and drag to rotate the operator.
+- The island keeps its 286 building layout, with collision-backed courtyard furnishings, additional architectural detail, smaller denser grass, refined trees and crosswalk markings. Shared terrain and collision are authoritative.
+- Client prediction replays unacknowledged inputs from the exact server state; render-only correction eases toward it without moving through a wall. Remote player timing adapts to packet jitter, stale packets are rejected, and lag compensation uses the rendered snapshot time.
+- Deploy the updated client and game server together (expansion protocol revision 6). `npm run test:titan` runs focused locomotion/collision/reconciliation checks; `npm test` runs all regression suites. No paid assets are required.

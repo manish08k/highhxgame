@@ -136,11 +136,12 @@ export class RemotePlayers {
   }
   push(id, t, s) {
     const e = this.map.get(id);
-    if (!e) return;
+    if (!e||e.buf.length&&t<=e.buf.at(-1).t) return;
+    if(e.buf.length&&Math.hypot(s.x-e.buf.at(-1).x,s.z-e.buf.at(-1).z)>8){e.buf.length=0;delete e.model.userData.locomotion;e.bodyYaw=undefined;}
     e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, g:s.g, a: s.a, hp: s.hp, pr: s.pr, w: s.w, weaponKey:s.weaponKey,c: s.c, sl: s.sl, drop:s.drop, plane:s.plane, armed:s.armed, vehicle:s.vehicle, down:s.down, swim:s.swim,climb:s.climb,reload:s.reload });
     if (e.buf.length > 40) e.buf.shift();
   }
-  pruneInterest(ids){for(const [id,e] of this.map)if(!ids.has(id)){e.buf.length=0;e.view=null;e.model.visible=false;e.stepPos=null;e.stepMeter=0;}}
+  pruneInterest(ids){for(const [id,e] of this.map)if(!ids.has(id)){e.buf.length=0;e.view=null;e.model.visible=false;e.stepPos=null;e.stepMeter=0;delete e.model.userData.locomotion;}}
   flash(id, now) {
     const e = this.map.get(id);
     if (e) { e.model.userData.flash.visible = true; e.flashUntil = now + 60; }
@@ -172,7 +173,7 @@ export class RemotePlayers {
     e.model.userData.muzzle.getWorldPosition(out);
     return true;
   }
-  update(rt, dt, now, camera) {
+  update(rt, dt, now, camera, map) {
     for (const e of this.map.values()) {
       const b = e.buf;
       if (!b.length) continue;
@@ -193,7 +194,7 @@ export class RemotePlayers {
       m.position.set(x, y, z);
       m.rotation.y = yaw;
       m.userData.chute.visible=!!a.drop&&!a.plane&&!!a.a;const pet=m.userData.companion;pet.visible=!far&&!!a.a&&!a.drop&&!a.plane&&!a.vehicle&&a.c!==2;pet.position.y=1.1+Math.sin(now*.004)*.08;
-      const speed=Math.hypot(a.vx,a.vz),kk=Math.min(1,dt*14);
+      const vx=a.vx+(c.vx-a.vx)*k,vz=a.vz+(c.vz-a.vz)*k,speed=Math.hypot(vx,vz),kk=1-Math.exp(-dt*14);
       const sprint=speed>6.2&&a.c===0;
       e.phase=(e.phase+speed*dt*(sprint?2.15:2.55))%(Math.PI*2);
       const bodyYaw=a.armed===false&&!a.drop&&speed>.25?Math.atan2(-a.vx,-a.vz):yaw;
@@ -203,7 +204,7 @@ export class RemotePlayers {
       e.proneK+=((a.c===2?1:0)-e.proneK)*kk;
       e.slideK+=((a.sl>0?1:0)-e.slideK)*kk;
       const ck=e.crouchK,pk=e.proneK;
-      poseOperator(m,{phase:e.phase,speed,moveX:speed>.2?(a.vx*Math.cos(e.bodyYaw)-a.vz*Math.sin(e.bodyYaw))/speed:0,moveZ:speed>.2?(a.vx*Math.sin(e.bodyYaw)+a.vz*Math.cos(e.bodyYaw))/speed:0,swim:!!a.swim,climb:!!a.climb,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,onGround:a.g!==0,sprint,aimYaw:a.armed===false?0:Math.max(-.8,Math.min(.8,angleDiff(yaw,e.bodyYaw))),reload:e.reloadK=(e.reloadK||0)+((a.reload?1:0)-(e.reloadK||0))*kk,lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000,relaxed:a.armed===false});
+      poseOperator(m,{phase:e.phase,speed,vx,vz,dt,map,moveX:speed>.2?(a.vx*Math.cos(e.bodyYaw)-a.vz*Math.sin(e.bodyYaw))/speed:0,moveZ:speed>.2?(a.vx*Math.sin(e.bodyYaw)+a.vz*Math.cos(e.bodyYaw))/speed:0,swim:!!a.swim,climb:!!a.climb,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,onGround:a.g!==0,sprint,aimYaw:a.armed===false?0:Math.max(-.8,Math.min(.8,angleDiff(yaw,e.bodyYaw))),reload:e.reloadK=(e.reloadK||0)+((a.reload?1:0)-(e.reloadK||0))*kk,lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000,relaxed:a.armed===false});
       m.userData.gun.visible=!a.drop&&a.armed!==false;const variant=a.weaponKey?[...a.weaponKey].reduce((n,c)=>n+c.charCodeAt(0),0):0;
       e.tag.spr.position.set(0, 2.15 - 0.45 * ck + (1.4 - 2.15) * pk, 1.5 * pk);
       setAvatarWeapon(m,WEAPON_ORDER[a.w]||'ar');
