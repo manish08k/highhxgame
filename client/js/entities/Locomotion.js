@@ -3,12 +3,12 @@
 import {groundAt,nearbyBoxes} from '../../shared/maps.js';
 const TAU=Math.PI*2,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),wrap=t=>((t%1)+1)%1;
 export function gaitParameters(speed,crouch=0,sprint=false){
-  const run=clamp((speed-4.1)/4.1,0,1),c=clamp(crouch,0,1);
+  const run=clamp((speed-3.4)/4.8,0,1),c=clamp(crouch,0,1);
   // Full stride span and duty factor. During stance the foot travels exactly
   // the distance the root travels; no animation-speed multiplier.
-  const distance=(1.46+1.13*run)* (1-.42*c);
-  const contact=(.61-.23*run)+.07*c;
-  return {distance,contact,lift:(.14+.16*run)*(1-.38*c),run,hip:.90-.31*c-(.096+.067*run)*clamp(speed/2.5,0,1)};
+  const distance=(1.55+1.49*run)*(1-.34*c);
+  const contact=(.60-.30*run)+.07*c;
+  return {distance,contact,lift:(.115+.175*run)*(1-.38*c),run,hip:.92-.31*c-(.065+.085*run)*clamp(speed/2.5,0,1)};
 }
 export function footCycle(phase,p){
   const t=wrap(phase),reach=p.distance*p.contact*.5;
@@ -39,7 +39,7 @@ export function locomotionFrame(s,{x=0,y=0,z=0,yaw=0,vx=0,vz=0,dt=1/60,crouch=0,
   const mx=wx*cy-wz*sy,mz=wx*sy+wz*cy;
   const param=gaitParameters(velocity,crouch,sprint);if(grounded)s.phase=wrap(s.phase+travel/param.distance);
   const hips=param.hip + .023*Math.cos(s.phase*TAU*2)*s.strength*param.run;
-  const result={phase:s.phase*TAU,strength:s.strength,hip:.90-.31*crouch+(hips-(.92-.31*crouch))*s.strength,moveX:mx,moveZ:mz,run:param.run,feet:[]};
+  const result={phase:s.phase*TAU,strength:s.strength,hip:.92-.31*crouch+(hips-(.92-.31*crouch))*s.strength,moveX:mx,moveZ:mz,run:param.run,feet:[]};
   for(let i=0;i<2;i++){
     const side=i===0?-1:1,f=footCycle(s.phase+i*.5,param),offset=f.offset*s.strength;
     let lx=side*.105-mx*offset,lz=-mz*offset; // back during stance, forward during recovery
@@ -49,7 +49,7 @@ export function locomotionFrame(s,{x=0,y=0,z=0,yaw=0,vx=0,vz=0,dt=1/60,crouch=0,
     if(contact&&!preview){
       if(!s.anchors[i])s.anchors[i]={x:tx,z:tz};
       const anchor=s.anchors[i],ax=anchor.x-x,az=anchor.z-z;
-      if(Math.hypot(ax,az)<.53){tx=anchor.x;tz=anchor.z;lx=ax*cy-az*sy;lz=ax*sy+az*cy;}
+      if(Math.hypot(ax,az)<.57){tx=anchor.x;tz=anchor.z;lx=ax*cy-az*sy;lz=ax*sy+az*cy;}
       else s.anchors[i]={x:tx,z:tz}; // turn/step reach safety
     }
     if(contact&&!was)s.steps++;

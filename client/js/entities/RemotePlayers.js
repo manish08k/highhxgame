@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import {applyTextile} from '../world/CompressedTextures.js';
 import { PLAYER_COLORS } from '../config.js';
 import { makeGlowTexture } from '../world/Effects.js';
-import { normalizeCosmetics, outfit, gunSkin, chuteSkin, backpack, PETS } from '../../shared/cosmetics.js';
+import { normalizeCosmetics, outfit, chuteSkin, backpack, PETS } from '../../shared/cosmetics.js';
 import { WEAPON_ORDER } from '../../shared/weapons.js';
-import { buildOperatorBody, poseOperator, poseArms, isOperatorGeometry, setOperatorLOD } from './OperatorBody.js';
+import { buildOperatorBody, poseOperator, isOperatorGeometry, setOperatorLOD } from './OperatorBody.js';
 import {avatarLOD} from './Locomotion.js';
-import { beveledBox, paintGun, gunMaterial } from '../world/MaterialKit.js';
+import { beveledBox } from '../world/MaterialKit.js';
+import {replaceWorldWeapon,isWorldWeaponGeometry} from './WorldWeapon.js';
 
 let glow = null;
-const WEAPON_LOOK = [ { z: 1, y: 1, x: 1 }, { z: 0.65, y: 0.95, x: 0.9 }, { z: 1.15, y: 1, x: 1.15 }, { z: 1.45, y: 0.95, x: 0.9 } ]; // ar, smg, sg, sniper
 
 const avatarGeos=new Map();
 function avatarBox(w,h,d,shape='box'){
@@ -42,12 +42,6 @@ export function buildModel(color, look = { c: 0, h: 0 }) {
   const gun = new THREE.Group();
   gun.position.set(0.075, -0.12, -0.22);
   aim.add(gun);
-  const firstSkin=gunSkin(look.guns.ar),gunPaint=gunMaterial(firstSkin),gunSecondary=gunMaterial(firstSkin,'secondary'),gunAccent=gunMaterial(firstSkin,'accent');
-  add(gun, 0.06, 0.1, 0.55, gunPaint, 0, 0, 0);                // body
-  add(gun, 0.03, 0.03, 0.35, gunSecondary, 0, 0.01, -0.45);        // barrel
-  add(gun, 0.05, 0.14, 0.08, gunSecondary, 0, -0.11, 0.0);         // magazine
-  add(gun, 0.05, 0.1, 0.2, gunAccent, 0, -0.01, 0.35);          // stock
-  add(gun,.075,.035,.26,gunAccent,0,.03,-.1);
   const muzzle = new THREE.Object3D();
   muzzle.position.set(0.075, -0.1, -0.78);
   aim.add(muzzle);
@@ -70,20 +64,20 @@ export function buildModel(color, look = { c: 0, h: 0 }) {
     companion.position.set(.72,1.10,.25);m.add(companion);
   }
   companion.visible=false;
-  m.userData = { ...body, gun, muzzle, flash,chute,companion,look,gunPaint,gunSecondary,gunAccent,skinWeapon:'ar' };
-  poseArms(m);
+  m.userData = { ...body, gun, muzzle, flash,chute,companion,look,weaponMount:gun,skinWeapon:'ar' };
+  replaceWorldWeapon(m,'ar');
+  poseOperator(m,{preview:true});
   return m;
 }
 
 export function setAvatarWeapon(m,weaponId) {
   if(m.userData.skinWeapon===weaponId)return;
-  const skin=gunSkin(m.userData.look.guns[weaponId]);
-  paintGun(m.userData.gunPaint,skin);paintGun(m.userData.gunSecondary,skin,'secondary');paintGun(m.userData.gunAccent,skin,'accent');
+  replaceWorldWeapon(m,weaponId);
   m.userData.skinWeapon=weaponId;
 }
 export function disposeAvatar(m) {
   const shared=new Set(avatarGeos.values()),gs=new Set(),ms=new Set();
-  m.traverse(o=>{if(o.geometry&&!shared.has(o.geometry)&&!isOperatorGeometry(o.geometry))gs.add(o.geometry);if(o.material)ms.add(o.material);});
+  m.traverse(o=>{if(o.geometry&&!shared.has(o.geometry)&&!isOperatorGeometry(o.geometry)&&!isWorldWeaponGeometry(o.geometry))gs.add(o.geometry);if(o.material)ms.add(o.material);});
   gs.forEach(g=>g.dispose());ms.forEach(mat=>mat.dispose());m.userData.tactical?.skeleton?.dispose();
 }
 function makeTag() {
@@ -139,11 +133,11 @@ export class RemotePlayers {
   push(id, t, s) {
     const e = this.map.get(id);
     if (!e||e.buf.length&&t<=e.buf.at(-1).t) return;
-    if(e.buf.length&&Math.hypot(s.x-e.buf.at(-1).x,s.z-e.buf.at(-1).z)>8){e.buf.length=0;delete e.model.userData.locomotion;e.bodyYaw=undefined;}
-    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vz: s.vz, g:s.g, a: s.a, hp: s.hp, pr: s.pr, w: s.w, weaponKey:s.weaponKey,c: s.c, sl: s.sl, drop:s.drop, plane:s.plane, armed:s.armed, vehicle:s.vehicle, down:s.down, swim:s.swim,climb:s.climb,reload:s.reload });
+    if(e.buf.length&&Math.hypot(s.x-e.buf.at(-1).x,s.z-e.buf.at(-1).z)>8){e.buf.length=0;delete e.model.userData.locomotion;delete e.model.userData.motionStyle;e.bodyYaw=undefined;}
+    e.buf.push({ t, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: s.pitch, vx: s.vx, vy:s.vy, vz: s.vz, g:s.g, a: s.a, hp: s.hp, pr: s.pr, w: s.w, weaponKey:s.weaponKey,c: s.c, sl: s.sl, drop:s.drop, plane:s.plane, armed:s.armed, vehicle:s.vehicle, down:s.down, swim:s.swim,climb:s.climb,reload:s.reload });
     if (e.buf.length > 40) e.buf.shift();
   }
-  pruneInterest(ids){for(const [id,e] of this.map)if(!ids.has(id)){e.buf.length=0;e.view=null;e.model.visible=false;e.stepPos=null;e.stepMeter=0;delete e.model.userData.locomotion;}}
+  pruneInterest(ids){for(const [id,e] of this.map)if(!ids.has(id)){e.buf.length=0;e.view=null;e.model.visible=false;e.stepPos=null;e.stepMeter=0;delete e.model.userData.locomotion;delete e.model.userData.motionStyle;}}
   flash(id, now) {
     const e = this.map.get(id);
     if (e) { e.model.userData.flash.visible = true; e.flashUntil = now + 60; }
@@ -205,14 +199,13 @@ export class RemotePlayers {
       e.crouchK+=((a.c===1?1:0)-e.crouchK)*kk;
       e.proneK+=((a.c===2?1:0)-e.proneK)*kk;
       e.slideK+=((a.sl>0?1:0)-e.slideK)*kk;
-      const ck=e.crouchK,pk=e.proneK;
+      const ck=e.crouchK,pk=e.proneK;setAvatarWeapon(m,WEAPON_ORDER[a.w]||'ar');
+      const vy=(a.vy??0)+((c.vy??0)-(a.vy??0))*k;
+      m.userData.gun.traverse(o=>{if(o.isMesh)o.castShadow=!far;});
       e.poseTime=(e.poseTime||0)+dt;if(e.poseTime>=([0,1/30,1/15][level])){const poseDt=Math.min(.1,e.poseTime);e.poseTime=0;
-      poseOperator(m,{phase:e.phase,speed,vx,vz,dt:poseDt,map,moveX:speed>.2?(a.vx*Math.cos(e.bodyYaw)-a.vz*Math.sin(e.bodyYaw))/speed:0,moveZ:speed>.2?(a.vx*Math.sin(e.bodyYaw)+a.vz*Math.cos(e.bodyYaw))/speed:0,swim:!!a.swim,climb:!!a.climb,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,onGround:a.g!==0,sprint,aimYaw:a.armed===false?0:Math.max(-.8,Math.min(.8,angleDiff(yaw,e.bodyYaw))),reload:e.reloadK=(e.reloadK||0)+((a.reload?1:0)-(e.reloadK||0))*kk,lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000,relaxed:a.armed===false});}
-      m.userData.gun.visible=!a.drop&&a.armed!==false;const variant=a.weaponKey?[...a.weaponKey].reduce((n,c)=>n+c.charCodeAt(0),0):0;
+      poseOperator(m,{phase:e.phase,speed,vx,vy,vz,recoil:e.flashUntil>now?1:0,dt:poseDt,map,moveX:speed>.2?(a.vx*Math.cos(e.bodyYaw)-a.vz*Math.sin(e.bodyYaw))/speed:0,moveZ:speed>.2?(a.vx*Math.sin(e.bodyYaw)+a.vz*Math.cos(e.bodyYaw))/speed:0,swim:!!a.swim,climb:!!a.climb,crouch:ck,prone:pk,slide:e.slideK>.3?1:0,drop:!!a.drop,onGround:a.g!==0,sprint,aimYaw:a.armed===false?0:Math.max(-.8,Math.min(.8,angleDiff(yaw,e.bodyYaw))),reload:e.reloadK=(e.reloadK||0)+((a.reload?1:0)-(e.reloadK||0))*kk,lean:.35*e.slideK-(sprint?.13:0),aimPitch:pitch,time:now/1000,relaxed:a.armed===false});}
+      m.userData.gun.visible=!a.drop&&a.armed!==false&&!a.climb&&!a.swim;
       e.tag.spr.position.set(0, 2.15 - 0.45 * ck + (1.4 - 2.15) * pk, 1.5 * pk);
-      setAvatarWeapon(m,WEAPON_ORDER[a.w]||'ar');
-      const look = WEAPON_LOOK[a.w] || WEAPON_LOOK[0];
-      m.userData.gun.scale.set(look.x*(1+(variant%3)*.06), look.y*(1+(variant%2)*.07), look.z*(.9+(variant%5)*.065));
 
       if (!a.a) {
         if (!e.dead) { e.dead = true; e.deadAt = now; }

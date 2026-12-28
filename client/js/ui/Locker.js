@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GUN_SKINS, OUTFITS, OPERATORS, COMPLEXIONS, HAIRS, FACES, ACCESSORIES, HEADWEAR, CHUTES, BACKPACKS,PETS,VEHICLE_PAINTS, normalizeCosmetics } from '../../shared/cosmetics.js';
 import { WEAPON_ORDER, WEAPONS } from '../../shared/weapons.js';
 import { buildModel, disposeAvatar } from '../entities/RemotePlayers.js';
+import {poseOperator} from '../entities/OperatorBody.js';
 import { ViewModel } from '../weapons/ViewModel.js';
 import { PLAYER_COLORS } from '../config.js';
 
@@ -85,7 +86,7 @@ export class Locker {
       this.camera.position.set(1.45,.32,.8);this.camera.lookAt(0,0,0);this.angle=.45;
     }else{
       this.avatar=buildModel(PLAYER_COLORS[this.skin.c],this.skin);
-      this.preview.add(this.avatar);this.avatar.userData.gun.visible=this.tab!=='chute'&&this.tab!=='pet';this.avatar.userData.companion.visible=this.tab==='pet';this.avatar.userData.aim.rotation.x=-.25;this.avatar.userData.flash.visible=false;
+      this.preview.add(this.avatar);this.avatar.userData.gun.visible=this.tab!=='chute'&&this.tab!=='pet';this.avatar.userData.companion.visible=this.tab==='pet';poseOperator(this.avatar,{preview:true,aimPitch:-.035});this.avatar.userData.flash.visible=false;
       if(this.tab==='chute'){
         this.avatar.userData.chute.visible=true;this.camera.position.set(7,4.2,7);this.camera.lookAt(0,2.7,0);this.angle=.4;
       }else{

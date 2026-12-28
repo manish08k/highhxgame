@@ -80,7 +80,26 @@ export function buildTacticalBody(root,look,style,packStyle){
   };
   for(let i=0;i<2;i++){
     // Game forward is -Z; anatomical left is negative X.
-    const side=i===0?'Left':'Right';
+    const side=i===0?'Left':'Right',arm=arms[i];
+    const shoulder=rest.get(side+'Arm').position,elbow=rest.get(side+'ForeArm').position,wrist=rest.get(side+'Hand').position;
+    arm.shoulder=shoulder.clone();arm.lengths=[shoulder.distanceTo(elbow),elbow.distanceTo(wrist)];
+    const finger=rest.get(side+'HandMiddle1').position.clone().sub(wrist).normalize();
+    const width=rest.get(side+'HandIndex1').position.clone().sub(rest.get(side+'HandPinky1').position);width.addScaledVector(finger,-width.dot(finger)).normalize();
+    const normal=finger.clone().cross(width).normalize();
+    const basis=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(finger,width,normal));
+    arm.handReference=basis.invert().multiply(rest.get(side+'Hand').rotation);
+    arm.fingers=[];
+    const inward=normal.clone().multiplyScalar(i===0?1:-1);
+    for(const name of ['Index','Middle','Ring','Pinky'])for(let j=1;j<=3;j++){
+      const key=side+'Hand'+name+j,next=side+'Hand'+name+(j+1),bone=bones.get(key),r=rest.get(key),end=rest.get(next);
+      if(!bone||!r||!end)continue;
+      const dir=end.position.clone().sub(r.position);
+      if(dir.length()>.15||dir.length()<.001)continue; // terminal helper is not a finger segment
+      const axis=dir.normalize().cross(inward).normalize().applyQuaternion(r.rotation.clone().invert());
+      arm.fingers.push({bone,axis,rest:bone.quaternion.clone(),curl:(i===1&&name==='Index'?.19:[.42,.60,.46][j-1])});
+    }
+    const thigh=rest.get(side+'UpLeg').position,shin=rest.get(side+'Leg').position,ankle=rest.get(side+'Foot').position;
+    legs[i].position.copy(thigh);knees[i].position.y=-thigh.distanceTo(shin);feet[i].position.y=-shin.distanceTo(ankle);
     bind(side+'UpLeg',legs[i],side+'Leg',axisDown);
     bind(side+'Leg',knees[i],side+'Foot',axisDown);
     bind(side+'Foot',feet[i]);
@@ -89,10 +108,15 @@ export function buildTacticalBody(root,look,style,packStyle){
     // Preserve the hand's authored twist relative to the forearm axis.
     const r=rest.get(side+'Hand'),d=rest.get(side+'Hand').position.clone().sub(rest.get(side+'ForeArm').position).normalize();
     const offset=r.rotation.clone().premultiply(new THREE.Quaternion().setFromUnitVectors(axisUp,d).invert());
-    bindings.push({key:side+'Hand',driver:arms[i].hand,offset});
+    arm.freeHandOffset=offset;bindings.push({key:side+'Hand',driver:arms[i].hand,offset:new THREE.Quaternion()});
   }
   if(look.body==='scout'){upper.scale.x=.90;for(const leg of legs)leg.position.x*=.91;}
   return {upper,aim,headPivot,eyes:[],legs,knees,feet,arms,tactical:{rig,bones,rest,bindings,meshes,skeleton}};
+}
+const fingerRotation=new THREE.Quaternion();
+function curlFingers(arm){
+  const curl=arm.gripAmount??0;
+  for(const f of arm.fingers||[])f.bone.quaternion.copy(f.rest).multiply(fingerRotation.setFromAxisAngle(f.axis,.11+f.curl*curl));
 }
 const inverseRoot=new THREE.Matrix4(),relative=new THREE.Matrix4(),desired=new THREE.Matrix4(),parentInverse=new THREE.Matrix4();
 const position=new THREE.Vector3(),rotation=new THREE.Quaternion(),sc=new THREE.Vector3(),one=new THREE.Vector3(1,1,1),offsetPos=new THREE.Vector3();
@@ -111,6 +135,7 @@ export function syncTactical(m){
   relativeDriver(a.headPivot);
   offsetPos.copy(t.rest.get('Head').position);offsetPos.y-=1.57;offsetPos.applyMatrix4(relative);
   rotation.multiply(t.rest.get('Head').rotation);setBone(m,t.bones.get('Head'),offsetPos,rotation);
+  for(const arm of a.arms)curlFingers(arm);
   for(const b of t.bindings){
     relativeDriver(b.driver);rotation.multiply(b.offset);setBone(m,t.bones.get(b.key),position,rotation);
   }

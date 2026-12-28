@@ -7,12 +7,13 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node test/smoke.js && node test/accounts.js && node test/features.js && node test/battle-royale.js && node test/camera.js && node test/expansion.js && node test/vanguard.js && node test/world-rebuild.js && node test/apex.js && node test/zenith.js && node test/titan.js && node test/nexus.js && node test/tactical-operator.js",
+    "test": "node test/smoke.js && node test/accounts.js && node test/features.js && node test/battle-royale.js && node test/camera.js && node test/expansion.js && node test/vanguard.js && node test/world-rebuild.js && node test/apex.js && node test/zenith.js && node test/titan.js && node test/nexus.js && node test/tactical-operator.js && node test/motion-style.js",
     "test:zenith": "node test/zenith.js",
     "test:titan": "node test/titan.js",
     "test:nexus": "node test/nexus.js",
     "test:nexus:load": "node test/nexus-load.js",
-    "test:tactical": "node test/tactical-operator.js"
+    "test:tactical": "node test/tactical-operator.js",
+    "test:motion": "node test/motion-style.js"
   },
   "engines": {
     "node": ">=18"

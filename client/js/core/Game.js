@@ -667,7 +667,7 @@ export class Game {
         this.boom=Infinity;
         if(this.viewMode==='tpp')label=this.ads?'FPP · AIMING':'FPP · INSPECTING';
       }
-      this.avatar.update(st,s,this.yaw,this.aim?.pitch??this.pitch,dt,now,{visible:(this.thirdActive||!!st.drop)&&!st.vehicle&&!st.plane,drop:!!st.drop,armed:!st.climb&&!st.swim&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId]),sprint:this.sprinting,reloading:this.reloading,reloadT:this.reloading?1-(this.reloadEnd-now)/this.weapon.reloadMs:0,weapon:this.weaponId,aimYaw:this.aim?.yaw??this.yaw,map:this.map});
+      this.avatar.update(st,s,this.yaw,this.aim?.pitch??this.pitch,dt,now,{visible:(this.thirdActive||!!st.drop)&&!st.vehicle&&!st.plane,drop:!!st.drop,armed:!st.climb&&!st.swim&&(this.mode!=='br'||!!this.inventory.guns[this.weaponId]),sprint:this.sprinting,reloading:this.reloading,reloadT:this.reloading?1-(this.reloadEnd-now)/this.weapon.reloadMs:0,weapon:this.weaponId,aimYaw:this.aim?.yaw??this.yaw,map:this.map,aiming:this.ads});
     } else {
       if(this.replay&&now-this.replay.start<2500){
         const frames=this.replay.frames,t=frames[0].t+(frames.at(-1).t-frames[0].t)*(now-this.replay.start)/2500;const f=frames.find(f=>f.t>=t)||frames.at(-1),me=f.p.find(p=>p.i===this.me.id);

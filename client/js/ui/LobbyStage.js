@@ -10,7 +10,7 @@ import { WEAPONS,WEAPON_ORDER } from '../../shared/weapons.js';
 const $=id=>document.getElementById(id);
 export class LobbyStage {
   constructor(skin){
-    this.skin=normalizeCosmetics(skin);this.weapon='ar';this.angle=Math.PI-.35;this.active=false;this.gesture='';this.gestureUntil=0;this.motion='idle';this.motionStart=0;this.displayAngle=this.angle;
+    this.skin=normalizeCosmetics(skin);this.weapon='ar';this.angle=Math.PI+.42;this.active=false;this.gesture='';this.gestureUntil=0;this.motion='idle';this.motionStart=0;this.displayAngle=this.angle;
     for(const id of WEAPON_ORDER){const o=document.createElement('option');o.value=id;o.textContent=WEAPONS[id].name;$('stageWeaponSelect').append(o);}
     $('stageWeaponSelect').onchange=e=>{this.weapon=e.target.value;this.avatar?.setWeapon(this.weapon);this.label();};
     for(const b of document.querySelectorAll('[data-gesture]'))b.onclick=()=>{this.gesture=b.dataset.gesture;this.gestureUntil=performance.now()+2200;};
@@ -99,18 +99,20 @@ export class LobbyStage {
       this.displayAngle+=Math.atan2(Math.sin(this.angle-this.displayAngle),Math.cos(this.angle-this.displayAngle))*(1-Math.exp(-dt*14));
       m.visible=true;m.rotation.y=this.displayAngle;
       const motion=gesture?'idle':this.motion,unarmed=$('stageUnarmed').checked,sprint=motion==='sprint';
-      const speed={walk:5.2,sprint:8.2,strafe:4.1,back:3.6,crouch:2.6}[motion]||0,side=motion==='strafe'?1:0,forward=motion==='back'?-1:side?0:1;
+      const speed={walk:2.2,jog:5.2,sprint:8.2,strafe:3.4,back:2.8,crouch:2.6,runjump:5.2}[motion]||0,side=motion==='strafe'?1:0,forward=motion==='back'?-1:side?0:1;
       const yaw=m.rotation.y,vx=speed*(-Math.sin(yaw)*forward+Math.cos(yaw)*side),vz=speed*(-Math.cos(yaw)*forward-Math.sin(yaw)*side);
       this.previewCrouch=(this.previewCrouch||0)+((motion==='crouch'?1:0)-(this.previewCrouch||0))*(1-Math.exp(-dt*13));
-      const jump=motion==='jump'?((now-this.motionStart)/1000)%1.65:1.5,air=motion==='jump'&&jump<.64;
+      const jumping=motion==='jump'||motion==='runjump',jump=jumping?((now-this.motionStart)/1000)%1.85:1.5,air=jumping&&jump<7.6/12;
       m.position.y=air?Math.max(0,7.6*jump-12*jump*jump):0;
+      const reload=motion==='reload'?Math.sin(Math.PI*((now-this.motionStart)/1000%2.8)/2.8):0;
+      const recoil=motion==='fire'&&((now-this.motionStart)/1000)%0.18<.035?1:0;
       const portrait=$('stageFraming').value==='portrait',framing=1-Math.exp(-dt*8),lift=air?m.position.y*.55:0;
       this.camera.position.y+=((portrait?1.65:1.18)+lift-this.camera.position.y)*framing;
       this.camera.position.z+=((portrait?1.13:4.8)-this.camera.position.z)*framing;
       this.focusY=(this.focusY??.85)+((portrait?1.59:.85)+lift-(this.focusY??.85))*framing;this.camera.lookAt(0,this.focusY,0);
       if(this.dust)this.dust.position.y=Math.sin(now*.00019)*.24;
       this.avatar.mount.visible=!gesture&&!unarmed;if(this.pet){this.pet.visible=this.skin.pet!=='none';this.pet.position.y=1.15+Math.sin(now*.004)*.07;this.pet.rotation.y=now*.0005;this.petLight.material.color.setHex(PETS.find(p=>p.id===this.skin.pet)?.color||0x68d3c9);}
-      poseOperator(m,{aimPitch:gesture?0:-.20,time:now/1000,emote:gesture,preview:true,speed,vx,vz,dt,sprint,crouch:this.previewCrouch,onGround:!air,relaxed:unarmed,moveX:side,moveZ:-forward,lean:sprint?-.12:0});
+      poseOperator(m,{aimPitch:gesture?0:-.035,aiming:motion==='aim'||motion==='fire',vy:air?7.6-24*jump:0,reload,recoil,time:now/1000,emote:gesture,preview:true,speed,vx,vz,dt,sprint,crouch:this.previewCrouch,onGround:!air,relaxed:unarmed,moveX:side,moveZ:-forward,lean:sprint?-.12:0});
       this.renderer.render(this.scene,this.camera);
     }
     this.raf=requestAnimationFrame(this.tick);

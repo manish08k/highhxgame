@@ -1,6 +1,7 @@
 import {buildTacticalBody,syncTactical,isTacticalGeometry,setTacticalLOD} from './TacticalOperator.js';
 import {headSculpt,isHeadGeometry} from './HeadSculpt.js';
 import {createLocomotion,locomotionFrame,solveLeg,solveArm} from './Locomotion.js';
+import {createMotionStyle,updateMotionStyle,airFeet,weaponStyle,GRIP_PROFILES,ease} from './MotionStyle.js';
 import {sampleGait} from './MotionCapture.js';
 import {installShell,syncShell,isShellGeometry,setShellLOD} from './SkeletalShell.js';
 import * as THREE from 'three';
@@ -170,10 +171,55 @@ export function buildOperatorBody(root,look,style,packStyle,color){
 
 function segment(mesh,a,b){temp.subVectors(b,a);const len=temp.length();mesh.position.copy(a);mesh.scale.y=len;mesh.quaternion.setFromUnitVectors(UP,temp.normalize());}
 const A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3();
-export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=false,phase=0,stride=0,sprint=false,swim=false,climb=false,dt=1/60}={}){
-  const {arms}=model.userData;if(!arms)return;
+const inverseAim=new THREE.Quaternion(),weaponQ=new THREE.Quaternion(),gripQ=new THREE.Quaternion(),fingerDir=new THREE.Vector3(),widthDir=new THREE.Vector3(),normalDir=new THREE.Vector3(),basisMatrix=new THREE.Matrix4();
+const gripTarget=new THREE.Vector3(),freeHand=new THREE.Quaternion(),previousGrip=new THREE.Vector3(),weaponEuler=new THREE.Euler(0,0,0,'YXZ');
+function gripOrientation(arm,mount){
+  // Palm bases measured from the artist's index/middle/pinky bones.
+  const right=arm.side===1;
+  fingerDir.set(right?0:1,0,right?-1:0);
+  widthDir.set(0,right?1:0,right?0:-1);
+  normalDir.crossVectors(fingerDir,widthDir);
+  return gripQ.setFromRotationMatrix(basisMatrix.makeBasis(fingerDir,widthDir,normalDir)).premultiply(mount.quaternion).multiply(arm.handReference);
+}
+function weaponAnchor(model,arm,mount,profile){
+  const right=arm.side===1,point=right?profile.rear:profile.front;
+  // Wrist is behind the palm along the hand's local longitudinal axis.
+  const scale=model.userData.weaponMount?(.8):1;
+  gripTarget.fromArray(point).multiplyScalar(scale);
+  gripTarget.addScaledVector(fingerDir.set(right?0:1,0,right?-1:0),-.064);
+  return gripTarget.applyQuaternion(mount.quaternion).add(mount.position);
+}
+function shoulderAt(a,arm,out){
+  if(!arm.shoulder)return out.set(arm.side*.216,-.008,.018);
+  return out.copy(arm.shoulder).sub(a.aim.position).applyQuaternion(inverseAim);
+}
+function styleWeapon(model,motion,options){
+  const a=model.userData,mount=a.weaponMount||a.gun;
+  if(!mount)return;
+  const p=weaponStyle(motion,options);
+  mount.position.set(p.x,p.y,p.z);mount.rotation.copy(weaponEuler.set(p.pitch,p.yaw,p.roll,'YXZ'));
+  if(!a.tactical)return;
+  const profile=GRIP_PROFILES[a.weaponFamily]||GRIP_PROFILES.ar;
+  inverseAim.copy(a.aim.quaternion).invert();
+  // A single rigid weapon is translated minimally until both wrists are reachable.
+  // This prevents disconnects without stretching the artist-authored limbs.
+  for(let j=0;j<24;j++){
+    let adjusted=false;
+    for(const arm of a.arms){
+      shoulderAt(a,arm,A);weaponAnchor(model,arm,mount,profile);
+      previousGrip.copy(gripTarget).sub(A);const distance=previousGrip.length(),max=arm.lengths[0]+arm.lengths[1]-.018,min=Math.abs(arm.lengths[0]-arm.lengths[1])+.026;
+      if(distance>max+.0005){mount.position.addScaledVector(previousGrip,(max-distance)/distance);adjusted=true;}
+      else if(distance<min-.0005){if(distance<1e-5)previousGrip.set(0,-1,0);else previousGrip.multiplyScalar(1/distance);mount.position.addScaledVector(previousGrip,min-distance);adjusted=true;}
+    }
+    if(!adjusted)break;
+  }
+  if(a.muzzle){const point=a.weaponMount?a.weaponMuzzle:a.remoteMuzzle;if(point)a.muzzle.position.copy(point).applyQuaternion(mount.quaternion).add(mount.position);}
+}
+export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=false,phase=0,stride=0,sprint=false,swim=false,climb=false,dt=1/60,motion=null}={}){
+  const a=model.userData,{arms}=a;if(!arms)return;
+  const mount=a.weaponMount||a.gun,profile=GRIP_PROFILES[a.weaponFamily]||GRIP_PROFILES.ar;inverseAim.copy(a.aim.quaternion).invert();
   for(const arm of arms){
-    const s=arm.side;A.set(s*.216,-.008,.018);
+    const s=arm.side;shoulderAt(a,arm,A);
     if(drop){B.set(s*.31,.25,.02);C.set(s*.40,.48,.04);}
     else if(climb){const q=Math.sin(phase+s*Math.PI/2);B.set(s*.25,.12+q*.15,-.10);C.set(s*.23,.33+q*.18,-.20);}
     else if(swim){const q=phase+(s===1?Math.PI:0);B.set(s*.35,Math.sin(q)*.13,Math.cos(q)*.25);C.set(s*.27,Math.sin(q)*.21,Math.cos(q)*.50);}
@@ -183,38 +229,53 @@ export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=fals
     else if(emote==='salute'&&s===1){B.set(.36,.14,-.10);C.set(.075,.28,-.12);}
     else if(emote==='victory'){B.set(s*.31,.23,0);C.set(s*.32,.48,-.02);}
     else if(relaxed&&!emote){const pump=Math.sin(phase+(s===1?Math.PI:0))*stride;
-      B.set(s*.25,-.25,.02+pump*.18);C.set(s*.21,-.47+stride*(sprint?.23:.10)+Math.abs(pump)*.035,-.04+pump*.27-stride*.08);}
+      B.set(s*.235,-.24,.025+pump*.13);C.set(s*.205,-.46+stride*(sprint?.21:.10)+Math.abs(pump)*.045,-.025+pump*(sprint?.32:.23)-stride*.06);
+      if(motion?.air){B.set(s*.28,-.17,.04);C.set(s*.25,-.30+.12*motion.apex,-.13-.08*motion.up);}}
     else if(emote){B.set(s*.25,-.27,.015);C.set(s*.22,-.50,-.035);}
+    else if(a.tactical&&mount){
+      B.set(s*.30,-.24,.025);
+      C.copy(weaponAnchor(model,arm,mount,profile));
+      if(s===-1&&reload>.02){const release=Math.min(1,reload*1.15);previousGrip.set(-.035,-.17,-.045).applyQuaternion(mount.quaternion).add(mount.position);C.lerp(previousGrip,release);B.z-=.06*release;}
+    }
     else if(s===1){B.set(.30,-.20,.04);C.set(.085,-.18,-.17);}
     else{B.set(-.25,-.20,-.14);C.set(.055,-.13-.12*reload,-.36+.18*reload);}
     const mode=drop?'drop':climb?'climb':swim?'swim':emote|| (relaxed?'unarmed':'armed');
     if(arm.mode!==mode){arm.mode=mode;arm.fromB=arm.elbow.position.clone();arm.fromC=arm.hand.position.clone();arm.blend=arm.posed?0:1;}
     arm.posed=true;arm.blend=Math.min(1,(arm.blend??1)+dt/.14);
     if(arm.blend<1){const k=arm.blend*arm.blend*(3-2*arm.blend);B.lerp(arm.fromB,1-k);C.lerp(arm.fromC,1-k);}
-    const solved=solveArm(A,C,B);B.set(solved.elbow.x,solved.elbow.y,solved.elbow.z);C.set(solved.wrist.x,solved.wrist.y,solved.wrist.z);
+    const solved=solveArm(A,C,B,...(arm.lengths||[.26,.25]));B.set(solved.elbow.x,solved.elbow.y,solved.elbow.z);C.set(solved.wrist.x,solved.wrist.y,solved.wrist.z);
     segment(arm.u,A,B);segment(arm.f,B,C);arm.elbow.position.copy(B);arm.hand.position.copy(C);arm.hand.quaternion.copy(arm.f.quaternion);
+    if(arm.handReference){
+      freeHand.copy(arm.f.quaternion).multiply(arm.freeHandOffset);
+      const holding=!drop&&!climb&&!swim&&!emote&&!relaxed&&mount;
+      const mix=holding?Math.min(1,arm.blend??1)*(s===-1?1-.85*reload:1):0;
+      arm.hand.quaternion.copy(freeHand);
+      if(mix>0)arm.hand.quaternion.slerp(gripOrientation(arm,mount),mix);
+      arm.gripAmount=ease(arm.gripAmount||0,mix,dt,18);
+    }
   }
   if(model.userData.tactical)syncTactical(model);else syncShell(model);
 }
 
 const DOWN=new THREE.Vector3(0,-1,0),Q1=new THREE.Quaternion(),Q2=new THREE.Quaternion(),Q3=new THREE.Quaternion(),V=new THREE.Vector3();
 function ikLeg(leg,knee,foot,target,roll=0){
-  const h={x:leg.position.x,y:leg.position.y,z:leg.position.z},r=solveLeg(h,target);
+  const h={x:leg.position.x,y:leg.position.y,z:leg.position.z},r=solveLeg(h,target,Math.abs(knee.position.y),Math.abs(foot.position.y));
   Q1.setFromUnitVectors(DOWN,V.set(r.knee.x-h.x,r.knee.y-h.y,r.knee.z-h.z).normalize());
   Q2.setFromUnitVectors(DOWN,V.set(r.ankle.x-r.knee.x,r.ankle.y-r.knee.y,r.ankle.z-r.knee.z).normalize());
   leg.quaternion.copy(Q1);knee.quaternion.copy(Q1).invert().multiply(Q2);foot.quaternion.copy(Q2).invert().multiply(Q3.setFromAxisAngle(V.set(1,0,0),roll));
 }
 // Articulated gait: opposite foot phases, knees bend on recovery, boots counter-rotate.
 // The visual rig follows the existing authoritative capsule and stance.
-export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,drop=false,onGround=true,sprint=false,lean=0,reload=0,aimPitch=0,aimYaw=0,emote='',time=0,relaxed=false,moveX=0,moveZ=0,swim=false,climb=false,vx=0,vz=0,dt=1/60,map,preview=false}={}){
+export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,drop=false,onGround=true,sprint=false,lean=0,reload=0,aimPitch=0,aimYaw=0,emote='',time=0,relaxed=false,moveX=0,moveZ=0,swim=false,climb=false,vx=0,vz=0,dt=1/60,map,preview=false,vy=0,aiming=false,recoil=0}={}){
   const a=model.userData;
+  const motion=updateMotionStyle(a.motionStyle||=createMotionStyle(),{dt,grounded:onGround,vy,sprint,speed,relaxed,preview,aiming,drop,climb,swim,slide,reload,recoil});
   const groundGait=onGround&&!drop&&!slide&&!swim&&!climb&&prone<.15&&!emote;
   const gait=locomotionFrame(a.locomotion||=createLocomotion(),{x:model.position.x,y:model.position.y,z:model.position.z,yaw:model.rotation.y,vx,vz,dt,crouch,grounded:groundGait,sprint,map,preview});
   if(groundGait)phase=gait.phase;
   const stride=groundGait?gait.strength*Math.min(1,speed/(sprint?7:4.8)):Math.min(1,speed/(sprint?7:4.8)),walk=Math.sin(phase);
   const crouchHeight=.31*crouch;
   const running=onGround&&!drop&&!slide&&prone<.15;
-  const hipY=groundGait?gait.hip:.92-crouchHeight-(emote==='dance'?.055*(1+Math.sin(time*7)):0)-(running?.075*stride:0)+(running?.025*Math.cos(phase*2)*stride:0);
+  const hipY=groundGait?gait.hip-.105*motion.land:.92-crouchHeight-(emote==='dance'?.055*(1+Math.sin(time*7)):0)-(running?.075*stride:0)+(running?.025*Math.cos(phase*2)*stride:0);
   const captured=groundGait&&!emote&&crouch<.1&&!swim&&!climb&&stride>.25&&Math.abs(moveX)<.35&&moveZ<.2?sampleGait(phase):null;
   const mode=groundGait?'ground':drop?'drop':climb?'climb':swim?'swim':slide?'slide':!onGround?'air':prone>.15?'prone':emote||'idle';
   if(a.poseMode!==mode){a.transition=a.poseMode?{time:0,legs:a.legs.map((o,i)=>({hip:o.position.y,leg:o.quaternion.clone(),knee:a.knees[i].quaternion.clone(),foot:a.feet[i].quaternion.clone()}))}:null;a.poseMode=mode;}
@@ -222,7 +283,8 @@ export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,dro
     const s=i===0?-1:1,cycle=phase+i*Math.PI,leg=a.legs[i],knee=a.knees[i],foot=a.feet[i];
     leg.scale.y=1;leg.position.y=hipY;
     let hip=0,bend=0;
-    if(groundGait){const f=gait.feet[i],roll=!f.contact&&f.y>.205?Math.max(-.20,Math.min(.20,captured?captured[i*3+2]:-.16*Math.sin(cycle))):0;ikLeg(leg,knee,foot,f,roll);continue;}
+    if(groundGait){const f={...gait.feet[i]};if(a.tactical){f.x+=s*.022*(1-gait.strength);f.z+=.025*(1-gait.strength);if(!gait.strength)leg.position.y=Math.min(.925,leg.position.y+.015);}const roll=!f.contact&&f.y>.205?Math.max(-.20,Math.min(.20,captured?captured[i*3+2]:-.16*Math.sin(cycle))):0;ikLeg(leg,knee,foot,f,roll);continue;}
+    if(motion.air&&!drop&&!climb&&!swim&&!slide&&prone<.15){ikLeg(leg,knee,foot,airFeet(motion,speed,i),.12*motion.up-.16*motion.fall);continue;}
     if(running){hip=walk*s*.4*stride+.35*crouch;bend=-.6*crouch;}
     else {hip=walk*s*.4*stride*(1-.8*prone)+.7*crouch;bend=-.8*crouch;}
     if(!onGround&&!drop){hip=.32+s*.17;bend=-.82;}
@@ -231,18 +293,20 @@ export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,dro
     if(climb){hip=.25+Math.sin(cycle)*.45;bend=-.65;}if(swim){hip=Math.sin(cycle)*.42;bend=-.2;}if(emote==='dance'){hip=.13*Math.sin(time*7+i*Math.PI);bend=-.18;}
     leg.rotation.set(hip,0,drop?s*.08:running?moveX*.25*Math.sin(cycle):0);knee.rotation.set(bend,0,0);foot.rotation.set(Math.max(-.9,Math.min(.9,-hip-bend)),0,0);
   }
-  if(a.transition){const tr=a.transition;tr.time+=dt;const t=Math.min(1,tr.time/.13),k=t*t*(3-2*t);
+  if(a.transition){const tr=a.transition;tr.time+=dt;const t=Math.min(1,tr.time/(mode==='ground'?.09:.16)),k=t*t*(3-2*t);
     for(let i=0;i<2;i++){const f=tr.legs[i];a.legs[i].quaternion.slerp(f.leg,1-k);a.knees[i].quaternion.slerp(f.knee,1-k);a.feet[i].quaternion.slerp(f.foot,1-k);a.legs[i].position.y+=(f.hip-a.legs[i].position.y)*(1-k);}
     if(t>=1)a.transition=null;
   }
-  a.upper.rotation.set(lean+(swim?.35:0)+(!emote&&groundGait?-.065*gait.run*gait.strength:0),groundGait&&!relaxed?walk*.025*stride:groundGait?walk*.065*stride:0,emote==='dance'?Math.sin(time*7)*.12:running?(walk*.019+moveX*.065)*stride:0);
+  a.upper.rotation.set(lean+(swim?.35:0)+(!emote&&groundGait?-.065*gait.run*gait.strength:0)-.095*motion.land-.04*motion.up+.045*motion.fall,groundGait&&!relaxed?walk*.025*stride:groundGait?walk*.065*stride:0,emote==='dance'?Math.sin(time*7)*.12:running?(walk*.019+moveX*.065)*stride:0);
   // Keep the torso connected to the hip pivot when leaning.
   a.upper.position.set(running?walk*.009*stride:0,a.legs[0].position.y-.92+.92*(1-Math.cos(a.upper.rotation.x))+.006*Math.sin(time*2.2)*(1-stride),-.92*Math.sin(a.upper.rotation.x));
-  a.aim.rotation.set(drop?0:aimPitch+Math.PI/2*prone-.32*reload-(sprint?.30:0)-a.upper.rotation.x,drop?0:aimYaw,reload*.17);
+  a.aim.rotation.set(drop?0:Math.max(-1.15,Math.min(1.15,aimPitch))+Math.PI/2*prone-a.upper.rotation.x,drop?0:aimYaw,0);
+  if(a.tactical)styleWeapon(model,motion,{phase,reload,time,preview,aiming,crouch,prone});
+  else{a.aim.rotation.x-=.32*reload+(sprint?.30:0);a.aim.rotation.z=reload*.17;}
   if(a.headPivot){a.headPivot.rotation.set((drop?-.04:Math.max(-.35,Math.min(.35,aimPitch*.35)))-a.upper.rotation.x*.5,Math.max(-.4,Math.min(.4,aimYaw*.6)),groundGait?walk*.014*stride:0);
     const blinkPhase=(time+(model.id%13)*.37)%4.7,blink=blinkPhase<.13?Math.max(.08,1-Math.sin(blinkPhase/.13*Math.PI)):1;
     for(const eye of a.eyes)eye.scale.y=blink;}
-  poseArms(model,{drop,reload,emote,time,relaxed,phase,stride,sprint,swim,climb,dt});
+  poseArms(model,{drop,reload,emote,time,relaxed,phase,stride,sprint,swim,climb,dt,motion});
 }
 
 export function setOperatorLOD(model,level){
