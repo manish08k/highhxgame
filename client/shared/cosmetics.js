@@ -37,7 +37,7 @@ export const OUTFITS = Object.freeze([
   {id:'sentinel',name:'Season Vanguard',cloth:0x225e61,vest:0x203b42,plate:0x6c9597,accent:0xf4cb79,pattern:'carbon',seasonXP:1500},
   ...generatedOutfits
 ]);
-export const OPERATORS=Object.freeze([{id:'field',name:'Field operator',color:0x87958b},{id:'scout',name:'Scout operator',color:0xa09a84}]);
+export const OPERATORS=Object.freeze([{id:'field',name:'Tactical operator',color:0x87958b},{id:'scout',name:'Tactical scout',color:0xa09a84},{id:'legacy',name:'Custom face operator (classic)',color:0x87958b}]);
 export const COMPLEXIONS=Object.freeze([{id:'warm',name:'Warm',color:0xc29170},{id:'deep',name:'Deep',color:0x80513e},{id:'light',name:'Light',color:0xe0b49b},{id:'olive',name:'Olive',color:0xab805c}]);
 export const HEADWEAR = ['Helmet','Cap','Beanie','Hood','Visor','Recon wrap','No headwear'];
 export const HAIRS=Object.freeze([{id:'crop',name:'Cropped',color:0x352a24},{id:'sweep',name:'Swept','color':0x62402b},{id:'curl',name:'Curly',color:0x251e19},{id:'tied',name:'Tied back',color:0x493329},{id:'silver',name:'Silver crop',color:0xb5b8b9}]);

@@ -1,3 +1,4 @@
+import {preloadTactical,tacticalStatus} from './entities/TacticalOperator.js';
 import {preloadGait} from './entities/MotionCapture.js';
 import {preloadShell} from './entities/SkeletalShell.js';
 import {replayViewer} from './ui/ReplayView.js';
@@ -151,10 +152,15 @@ function roomOptions() {
 // ---------------- cosmetic locker ----------------
 let skin=normalizeCosmetics();
 try{skin=normalizeCosmetics(JSON.parse(localStorage.getItem('hx_skin')||'{}'));}catch(_){}
-await Promise.race([Promise.all([preloadShell(),preloadGait()]),new Promise(resolve=>setTimeout(resolve,5000))]);
+const tacticalReady=preloadTactical();
+await Promise.race([Promise.allSettled([preloadShell(),preloadGait(),tacticalReady]),new Promise(resolve=>setTimeout(resolve,8000))]);
 const stage=new LobbyStage(skin);
-const locker=new Locker(skin,s=>{skin=s;localStorage.setItem('hx_skin',JSON.stringify(s));stage.setSkin(s);});
+const locker=new Locker(skin,s=>{skin=s;localStorage.setItem('hx_skin',JSON.stringify(s));stage.setSkin(s);showModelStatus();});
 stage.show('menuStageHost');
+const showModelStatus=()=>{const s=tacticalStatus();$('stageAssetStatus').textContent=s==='ready'?(skin.body==='legacy'?'CLASSIC · SELECT TACTICAL IN WARDROBE':'TACTICAL OPERATOR · LOADED'):s==='loading'?'LOADING TACTICAL OPERATOR…':'CHARACTER DOWNLOAD FAILED · RETRY';$('stageAssetStatus').disabled=s!=='failed';};
+async function refreshTactical(job){showModelStatus();const ok=await job;if(ok&&skin.body!=='legacy'&&stage.avatar&&!stage.avatar.model.userData.tactical){stage.avatar.setCosmetics(skin,true);stage.avatar.setWeapon(stage.weapon);}showModelStatus();}
+$('stageAssetStatus').onclick=()=>refreshTactical(preloadTactical());
+refreshTactical(tacticalReady);
 $('menuLocker').onclick=()=>locker.open('outfit');
 $('lobbyLocker').onclick=()=>locker.open('outfit');
 $('armoryNav').onclick=()=>locker.open('guns');
@@ -261,6 +267,7 @@ async function deploy() {
   audio.init();
   $('joinBtn').disabled = true;
   try {
+    if(tacticalStatus()==='loading')await Promise.race([tacticalReady,new Promise(resolve=>setTimeout(resolve,10000))]);
     const res = await net.join(name, team, token, skin);
     if(res.expansionRevision!==6||(res.mode==='br'&&res.mapRevision!==3)){net.leaveRoom();throw Error('Expansion update mismatch: deploy the updated backend before playing.');}
     stage.stop();ui.screen(null);

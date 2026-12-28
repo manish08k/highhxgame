@@ -45,6 +45,8 @@
           <canvas id="stageCanvas" aria-label="Live 3D operator preview"></canvas>
           <div class="hq-stage-top"><div class="hq-eyebrow">YOUR OPERATOR</div><h1 id="stageOutfit">Ranger</h1><span id="stageWeapon">VX-7 Assault Rifle</span></div>
           <div class="hq-motion"><label for="stageMotion">MOTION PREVIEW</label><select id="stageMotion"><option value="idle">Idle</option><option value="walk">Walk</option><option value="sprint">Sprint</option><option value="strafe">Side step</option><option value="back">Backpedal</option><option value="crouch">Crouch walk</option><option value="jump">Jump</option></select><label for="stageFraming">VIEW</label><select id="stageFraming"><option value="full">Full body</option><option value="portrait">Portrait</option></select><label class="hq-motion-check"><input id="stageUnarmed" type="checkbox"> Unarmed</label></div>
+          <button type="button" id="stageAssetStatus" disabled>LOADING TACTICAL OPERATOR…</button>
+          <a id="stageModelCredits" href="assets/TACTICAL-OPERATOR-CREDITS.md" target="_blank" rel="noopener">Model credits</a>
           <div id="stageError" class="hidden">3D preview unavailable. You can still play.</div>
           <div class="hq-stage-bottom">
             <div class="hq-stage-emotes"><button data-gesture="salute">Salute</button><button data-gesture="wave">Wave</button><button data-gesture="victory">Victory</button><button data-gesture="dance">Dance</button><button data-gesture="cheer">Cheer</button></div>
@@ -241,6 +243,6 @@
 
 <div id="touch"></div>
 
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=tactical-v1"></script>
 </body>
 </html>

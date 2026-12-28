@@ -84,7 +84,7 @@ export function setAvatarWeapon(m,weaponId) {
 export function disposeAvatar(m) {
   const shared=new Set(avatarGeos.values()),gs=new Set(),ms=new Set();
   m.traverse(o=>{if(o.geometry&&!shared.has(o.geometry)&&!isOperatorGeometry(o.geometry))gs.add(o.geometry);if(o.material)ms.add(o.material);});
-  gs.forEach(g=>g.dispose());ms.forEach(mat=>mat.dispose());
+  gs.forEach(g=>g.dispose());ms.forEach(mat=>mat.dispose());m.userData.tactical?.skeleton?.dispose();
 }
 function makeTag() {
   const c = document.createElement('canvas');

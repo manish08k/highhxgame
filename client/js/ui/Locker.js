@@ -57,6 +57,9 @@ export class Locker {
     const data={body:OPERATORS,tone:COMPLEXIONS,hair:HAIRS,face:FACES,accessory:ACCESSORIES,outfit:OUTFITS,guns:GUN_SKINS,h:HEADWEAR.map((name,i)=>({id:i,name,color:[0x6f776d,0x8e9fba,0xa48377,0x827b93,0x83b5c1,0xb8a580][i]})),backpack:BACKPACKS,chute:CHUTES,pet:PETS,vehiclePaint:VEHICLE_PAINTS}[this.tab];
     const selected=this.tab==='guns'?this.skin.guns[this.weapon]:this.skin[this.tab];
     $('lockerItems').replaceChildren();
+    if(['tone','hair','face','accessory','h'].includes(this.tab)&&this.skin.body!=='legacy'){
+      const note=document.createElement('p');note.textContent='Tactical gear has a fixed face covering. Selecting a face or headwear option switches to the classic custom operator.';note.style.cssText='grid-column:1/-1;color:#b5c8ca;font-size:13px;line-height:1.4';$('lockerItems').append(note);
+    }
     for(const item of data.filter(i=>i.name.toLowerCase().includes(this.query))){
       const b=document.createElement('button');b.className='locker-item'+(item.id===selected?' equipped':'');b.dataset.item=String(item.id);
       const sw=document.createElement('span');sw.className='locker-swatch';
@@ -65,7 +68,7 @@ export class Locker {
       const label=document.createElement('strong');label.textContent=item.name;
       const sub=document.createElement('small');sub.textContent=item.seasonXP&&item.seasonXP>(this.seasonXP||0)?item.seasonXP+' SEASON XP':item.id===selected?'EQUIPPED':'SELECT';b.disabled=!!(item.seasonXP&&item.seasonXP>(this.seasonXP||0));
       b.append(sw,label,sub);b.setAttribute('aria-pressed',String(item.id===selected));
-      b.onclick=()=>{if(this.tab==='guns')this.skin.guns[this.weapon]=item.id;else {this.skin[this.tab]=item.id;if(this.tab==='hair')this.skin.h=6;}this.save();};
+      b.onclick=()=>{if(this.tab==='guns')this.skin.guns[this.weapon]=item.id;else {this.skin[this.tab]=item.id;if(['tone','hair','face','accessory','h'].includes(this.tab))this.skin.body='legacy';if(this.tab==='hair')this.skin.h=6;}this.save();};
       $('lockerItems').append(b);
     }
     document.querySelectorAll('.locker-color').forEach((b,i)=>b.classList.toggle('active',i===this.skin.c));

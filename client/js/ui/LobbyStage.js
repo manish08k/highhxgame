@@ -26,13 +26,13 @@ export class LobbyStage {
   init(){
     if(this.renderer)return;
     const r=new THREE.WebGLRenderer({canvas:$('stageCanvas'),antialias:true,powerPreference:'high-performance'});this.renderer=r;
-    r.setPixelRatio(Math.min(1.2,devicePixelRatio||1));r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.09;r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+    r.setPixelRatio(Math.min(1.2,devicePixelRatio||1));r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.29;r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
     const scene=this.scene=new THREE.Scene();scene.background=new THREE.Color(0xc8a889);scene.fog=new THREE.FogExp2(0x30444d,.026);
     this.camera=new THREE.PerspectiveCamera(34,1,.05,70);this.camera.position.set(.05,1.18,4.8);this.camera.lookAt(0,.82,0);
-    const hemi=new THREE.HemisphereLight(0xc5dce9,0x504638,1.6);scene.add(hemi);
+    const hemi=new THREE.HemisphereLight(0xc5dce9,0x504638,2.1);scene.add(hemi);
     const key=new THREE.DirectionalLight(0xffdfae,3.7);key.position.set(-3,6,4);key.castShadow=true;key.shadow.mapSize.set(1024,1024);Object.assign(key.shadow.camera,{left:-3,right:3,top:3,bottom:-3,near:.5,far:15});scene.add(key,key.target);
     const rim=new THREE.DirectionalLight(0x7ccfea,3.1);rim.position.set(2,2,-2);scene.add(rim);
-    const fill=new THREE.DirectionalLight(0xaedcff,1.0);fill.position.set(4,2,3);scene.add(fill);
+    const fill=new THREE.DirectionalLight(0xaedcff,2.1);fill.position.set(4,2,3);scene.add(fill);
     const material=(color,roughness=.82,metalness=.1)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
     const box=(w,h,d,x,y,z,mat)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.receiveShadow=true;scene.add(m);return m;};
     const floor=material(0x485157,.81,.17);const tex=surfaceTexture('asphalt');tex.repeat.set(12,12);floor.map=tex;floor.bumpMap=tex;floor.bumpScale=.026;

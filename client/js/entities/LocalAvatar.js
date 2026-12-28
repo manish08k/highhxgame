@@ -13,9 +13,9 @@ export class LocalAvatar {
     this.phase=0;this.crouch=0;this.prone=0;this.lean=0;this.reload=0;this.flashUntil=0;
     this.setCosmetics(cosmetics);
   }
-  setCosmetics(raw){
+  setCosmetics(raw,force=false){
     const skin=normalizeCosmetics(raw),key=JSON.stringify(skin);
-    if(key===this.key)return;
+    if(!force&&key===this.key)return;
     if(this.model){this.model.userData.aim.remove(this.mount);this.scene.remove(this.model);disposeAvatar(this.model);}
     this.key=key;this.model=buildModel(PLAYER_COLORS[this.color??skin.c]??PLAYER_COLORS[skin.c],skin);
     this.mount=new THREE.Group();this.mount.position.set(.075,-.12,-.22);

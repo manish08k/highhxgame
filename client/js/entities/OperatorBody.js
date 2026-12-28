@@ -1,3 +1,4 @@
+import {buildTacticalBody,syncTactical,isTacticalGeometry,setTacticalLOD} from './TacticalOperator.js';
 import {headSculpt,isHeadGeometry} from './HeadSculpt.js';
 import {createLocomotion,locomotionFrame,solveLeg,solveArm} from './Locomotion.js';
 import {sampleGait} from './MotionCapture.js';
@@ -7,7 +8,7 @@ import { COMPLEXIONS, HAIRS } from '../../shared/cosmetics.js';
 import { beveledBox, material, patternTexture } from '../world/MaterialKit.js';
 
 const geometries=new Map(), UP=new THREE.Vector3(0,1,0), temp=new THREE.Vector3();
-export const isOperatorGeometry=g=>isHeadGeometry(g)||isShellGeometry(g)||[...geometries.values()].includes(g);
+export const isOperatorGeometry=g=>isTacticalGeometry(g)||isHeadGeometry(g)||isShellGeometry(g)||[...geometries.values()].includes(g);
 const shared=(key,make)=>{if(!geometries.has(key))geometries.set(key,make());return geometries.get(key);};
 
 // Original fitted mesh profiles in metres, with continuous rounded surfaces.
@@ -46,6 +47,7 @@ const panel=(p,m,x,y,z,w,h,d)=>{const o=mesh(p,rounded(w,h,d),m,x,y,z);if(Math.m
 const mt=(color,other={})=>new THREE.MeshStandardMaterial({color,roughness:.83,...other});
 
 export function buildOperatorBody(root,look,style,packStyle,color){
+  const tactical=buildTacticalBody(root,look,style,packStyle);if(tactical)return tactical;
   const legacy=[];
   const uniform=material(style.cloth,style.pattern==='fracture'?'textile':style.pattern==='camo'?'softcamo':style.pattern,{roughness:.96});
   const fabric=material(style.vest,'brushed',{roughness:.94});
@@ -192,7 +194,7 @@ export function poseArms(model,{drop=false,reload=0,emote='',time=0,relaxed=fals
     const solved=solveArm(A,C,B);B.set(solved.elbow.x,solved.elbow.y,solved.elbow.z);C.set(solved.wrist.x,solved.wrist.y,solved.wrist.z);
     segment(arm.u,A,B);segment(arm.f,B,C);arm.elbow.position.copy(B);arm.hand.position.copy(C);arm.hand.quaternion.copy(arm.f.quaternion);
   }
-  syncShell(model);
+  if(model.userData.tactical)syncTactical(model);else syncShell(model);
 }
 
 const DOWN=new THREE.Vector3(0,-1,0),Q1=new THREE.Quaternion(),Q2=new THREE.Quaternion(),Q3=new THREE.Quaternion(),V=new THREE.Vector3();
@@ -245,6 +247,7 @@ export function poseOperator(model,{phase=0,speed=0,crouch=0,prone=0,slide=0,dro
 
 export function setOperatorLOD(model,level){
   const a=model.userData;if(a.lod===level)return;a.lod=level;
+  if(a.tactical){setTacticalLOD(model,level);return;}
   if(a.faceMesh)a.faceMesh.geometry=headSculpt(a.faceShape,level);
   setShellLOD(model,level);
 }
